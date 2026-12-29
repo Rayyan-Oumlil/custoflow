@@ -46,7 +46,8 @@ ROUTING_NOTE = """
 To use one of the agents above, call the Agent tool with subagent_type set to its name. It sees only
 what you write, so include the customer's message and the context it needs. FAQ, order and ticket
 tools belong to those agents: do not call them yourself. Write your final reply in plain sentences,
-without markdown, in the language of the customer's latest message."""
+without markdown, in the language of the customer's latest message. The chat carries text only: ask
+the customer to describe a problem in words, never for a photo or a file."""
 
 # Without this the model cannot tell a claim typed in the chat from the real account
 IDENTITY_NOTE = """

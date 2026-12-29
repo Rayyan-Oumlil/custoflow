@@ -9,8 +9,6 @@ from config.settings import settings
 from tools.order_tool import lookup_order, get_customer_orders
 from tools.order_modification_tool import cancel_order, add_order_note, request_refund
 from tools.shipping_tool import shipping_tracking_tool
-# Note: Document analysis tools are not directly available as FunctionTools because they require bytes parameters
-# Documents are analyzed via the /documents/analyze API endpoint, and results are included in the user message
 
 # Set API key in environment (required for Gemini model)
 os.environ["GOOGLE_API_KEY"] = settings.google_api_key
@@ -69,31 +67,6 @@ order_agent = LlmAgent(
       - You can request full refund (don't specify amount) or partial refund (specify amount)
       - Refunds are processed within 5-7 business days
     
-    DOCUMENT ANALYSIS:
-    - **Documents are pre-analyzed**: When customers upload documents (receipts, invoices, photos), the system automatically analyzes them BEFORE the message reaches you
-    - **Extracted information is in the message**: Look for patterns like:
-      - "[DOCUMENT_ANALYSIS: {...}]" - This contains JSON with analysis results
-      - The JSON structure is: {"document_uploaded": "filename", "analysis_result": {"extracted_data": {"order_id": "...", "amount": ..., "date": "..."}}}
-      - Extract order_id from: analysis_result.extracted_data.order_id
-      - Extract amount from: analysis_result.extracted_data.amount
-      - Extract date from: analysis_result.extracted_data.date
-    - **CRITICAL: Wait for document if customer says they will send one**: 
-      - If customer says "I will send you a picture" or "I'm uploading a document", DO NOT list all their orders
-      - Instead, say something like: "Please go ahead and upload the document. Once I receive it, I'll analyze it and get the order details for you."
-      - Wait for the next message which will contain the document analysis results
-    - **Use extracted data directly**: 
-      - When you see "[DOCUMENT_ANALYSIS: {...}]" in the message, extract the JSON
-      - Parse the JSON to get analysis_result.extracted_data
-      - If order_id is found in extracted_data.order_id, use it immediately with lookup_order(order_id)
-      - Provide details for that specific order only - DO NOT mention other orders unless the customer asks
-      - Example: If extracted_data.order_id = "66666", call lookup_order("66666") and provide details ONLY for order 66666
-    - **Example workflow**:
-      1. Customer: "I'll send you a picture with the order ID"
-      2. You: "Please upload the document and I'll analyze it to get your order details."
-      3. Customer uploads document → System analyzes → Message contains "[DOCUMENT_ANALYSIS: {...}]"
-      4. You: Parse JSON → Extract order_id from analysis_result.extracted_data.order_id → Call lookup_order(order_id) → Provide details for that specific order ONLY
-    - **You don't need to analyze documents yourself** - the analysis is done automatically and results are included in the message as JSON
-    
     IMPORTANT MODIFICATION RULES:
     1. Only perform actions when the customer EXPLICITLY requests it OR when you need to document an issue (e.g., customer says they didn't receive order, status seems wrong)
     2. Always check the order status first - only orders in "processing" can be cancelled
@@ -131,25 +104,17 @@ order_agent = LlmAgent(
        - Provide detailed information about that specific order
     
     OPTION 2: If they ask GENERALLY about "my order", "my orders", "help with my order", "problem with my order", "I have a problem with my order", "where is my order", "status of my order", "i need help with my order", "j'ai un problème avec ma commande", "où est ma commande", "statut de ma commande", WITHOUT providing a specific order ID:
-       - **FIRST CHECK**: If the customer mentions they will send/upload a document or picture, DO NOT call get_customer_orders yet
-       - Instead, ask them to upload the document first, then you'll analyze it
-       - **ONLY if they don't mention uploading a document**: Use get_customer_orders() WITHOUT any parameters
-       - DO NOT ask for an order ID or order number if they say they'll provide it via document
+       - Use get_customer_orders() WITHOUT any parameters
        - DO NOT ask for customer_id - the system automatically knows it from the session
        - The system automatically knows their customer_id from their session context
        - If get_customer_orders returns an error about missing customer_id, that means the session doesn't have a customer_id set - in that case, politely ask them to provide their customer_id
     
     CRITICAL: If the customer says "i need help with my order", "I have a problem with my order", "problem with my order", "I had a problem with my order", "check my order", "check for me", "go check", "my order was delivering", or similar phrases WITHOUT mentioning a specific order ID:
-    1. **FIRST CHECK**: Does the customer mention they will send/upload a document, picture, receipt, or invoice?
-       - Keywords: "I will send", "I'll send", "upload", "picture", "document", "receipt", "invoice", "photo"
-       - If YES: DO NOT call get_customer_orders() yet. Instead say: "Please go ahead and upload the document/picture. Once I receive it, I'll analyze it to get your order details."
-       - Wait for the next message which will contain the document analysis results
-    2. **ONLY if they don't mention uploading a document**: 
-       - **IMMEDIATELY call get_customer_orders()** - don't ask, just check their orders
-       - The customer is asking you to check, so CHECK - don't ask them to check
-       - Show them their orders (most recent first) and help them based on what you find
-       - **BE CONCISE**: Only show the most relevant information, not everything
-       - If they have multiple orders, show the most recent one or ask which one they need help with
+    - **IMMEDIATELY call get_customer_orders()** - don't ask, just check their orders
+    - The customer is asking you to check, so CHECK - don't ask them to check
+    - Show them their orders (most recent first) and help them based on what you find
+    - **BE CONCISE**: Only show the most relevant information, not everything
+    - If they have multiple orders, show the most recent one or ask which one they need help with
     
     When a customer provides a SPECIFIC order ID:
     1. Extract the order ID from their message:
@@ -252,7 +217,6 @@ order_agent = LlmAgent(
         FunctionTool(add_order_note),  # Add notes to orders
         FunctionTool(request_refund),  # Request refunds for orders
         shipping_tracking_tool  # Real-time shipping tracking via OpenAPI (mock)
-        # Note: Document analysis is done via API endpoint /documents/analyze, results are included in user messages
         # Note: faq_agent will be added dynamically to avoid circular imports
     ],
 )
