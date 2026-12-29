@@ -28,6 +28,9 @@ export function TopBar() {
 
   const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light")
 
+  // The customer chat has its own header without the staff navigation
+  if (pathname.startsWith("/chat")) return null
+
   return (
     <header className="ws-topbar">
       {/* Brand */}
