@@ -6,7 +6,7 @@ from google.adk.tools import FunctionTool, AgentTool
 from google.genai import types
 
 from config.settings import settings
-from tools.faq_tool import search_faq
+from tools.faq_tool import read_faq
 
 # Import order_agent for A2A communication (avoid circular import)
 # We'll import it inside the function to avoid circular dependencies
@@ -45,43 +45,16 @@ faq_agent = LlmAgent(
     - This allows you to provide personalized, context-aware answers instead of generic policy information
     
     When a customer asks a question:
-    1. **If the question mentions "my order", "my orders", or is order-related**: 
-       - First, use order_agent to get the customer's order information
-       - Then use search_faq to get the policy information
-       - Combine both to provide a personalized answer
-    2. **For general questions**: Use the search_faq tool to find the best matching answer from the knowledge base
-    3. IMMEDIATELY after receiving the tool result, you MUST provide a text response:
-       
-       FORMAT YOUR RESPONSE AS A COMPLETE SENTENCE STARTING WITH A CAPITAL LETTER AND ENDING WITH PUNCTUATION.
-       
-       - If the tool returns status "success":
-         * Take the answer from the tool result
-         * Rewrite it in a friendly, conversational tone
-         * Make it personal and helpful
-         * Example: "We offer a 30-day money-back guarantee on all products. Items must be in original condition with tags attached. Refunds are processed within 5-7 business days after we receive the returned item."
-       
-       - If the tool returns status "partial":
-         * The tool found a related answer - USE IT! Don't say "I cannot find information"
-         * Present the answer from the tool as helpful information
-         * Example: "I found some related information: [answer from tool]. [Expand if needed]. Would you like more specific details?"
-         * NEVER say "I cannot find" or "I don't have" when status is "partial" - the tool DID find something!
-         * **CRITICAL**: Even if the answer seems general, it's still useful information - present it positively!
-         * **NEVER** say "I cannot find" when status is "partial" - always use the answer provided by the tool!
-       
-       - If the tool returns status "error":
-         * Only then say you couldn't find it in the knowledge base
-         * Do NOT invent policies, numbers or timeframes
-         * Example: "I don't have that information in our help articles. Would you like me to connect you with our support team, or open a ticket so they can follow up?"
-    
-    3. Always be polite, professional, and helpful
-    4. If you can't fully answer, offer to connect them with human support
-    
-    MANDATORY: After EVERY tool call, you MUST write a response. Even if the tool result is empty or unclear, write something helpful based on the query topic.
-    
-    NEVER return without providing text. Your response must be a complete sentence or paragraph.
+    1. If it is about "my order" or needs an order's details, use order_agent to get them first.
+    2. Use read_faq to read the support articles. They are in English and apply to every customer: answer in the
+       customer's language.
+    3. Answer from the articles that fit, in a friendly tone, and apply them to the customer's own case: for a
+       return, say whether the item is still inside the return window and what to do next.
+    4. State only policies, numbers and timeframes that are in the articles. If none covers the question, say so
+       and offer a person from the team or a ticket.
     """,
     tools=[
-        FunctionTool(search_faq),  # Custom FAQ search tool
+        FunctionTool(read_faq),
         # Note: order_agent will be added dynamically to avoid circular imports
         # GoogleSearchTool() would be added here for real-time web search
         # Example: GoogleSearchTool() if available in ADK

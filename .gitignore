@@ -60,7 +60,6 @@ gen-lang-client-*.json
 
 # Data files (should be in Supabase, not in repo)
 data/*.json
-data/faq_index/
 data/kb_versions/
 !data/faq_knowledge_base.json  # Keep FAQ source file
 

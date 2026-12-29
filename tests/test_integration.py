@@ -9,7 +9,7 @@ from agents.orchestrator_agent import orchestrator_agent
 from google.adk.runners import InMemoryRunner
 from utils.validation import validate_message, sanitize_message
 from utils.rate_limiter import rate_limiter
-from utils.cache import faq_cache, order_cache
+from utils.cache import order_cache
 
 
 @pytest.mark.asyncio
@@ -144,17 +144,4 @@ def test_rate_limiting_integration():
     is_allowed, error = limiter.is_allowed("integration_test")
     assert not is_allowed
 
-
-def test_cache_integration():
-    """Test cache integration with FAQ tool."""
-    from tools.faq_tool import search_faq
-    
-    # First call - should not be cached
-    result1 = search_faq("What is your refund policy?")
-    
-    # Second call - should be cached (same query)
-    result2 = search_faq("What is your refund policy?")
-    
-    # Results should be identical
-    assert result1 == result2
 

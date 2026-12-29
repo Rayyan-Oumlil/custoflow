@@ -13,7 +13,6 @@ ENV/
 # Exclude all JSON files in data/ except faq_knowledge_base.json
 data/*.json
 !data/faq_knowledge_base.json
-data/faq_index/
 data/kb_versions/
 
 # Environment

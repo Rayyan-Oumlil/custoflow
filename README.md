@@ -57,7 +57,7 @@ flowchart TD
     Route -->|Sentiment| SentimentAgent[Sentiment Agent]
     Route -->|Escalation| EscalationAgent[Escalation Agent]
   
-    FAQAgent --> FAQTool[FAQ Tool - Semantic Search]
+    FAQAgent --> FAQTool[FAQ Tool - 50+ articles]
     OrderAgent --> OrderTools[Order Tools - Lookup, Modify, Track]
     SentimentAgent --> EscalationAgent
     EscalationAgent --> TicketTool[Ticket Tool - Create & Summarize]
@@ -85,7 +85,7 @@ flowchart TD
 - **Intelligent Routing**: Automatic query classification with sentiment-first analysis
 - **Context & Memory**: Full conversation history and long-term memory for personalization
 - **Smart Escalation**: Automatic ticket creation with summarization and LRO pattern
-- **Semantic Search**: FAISS vector embeddings for 50+ FAQs
+- **Support articles**: the FAQ agent reads all 50+ articles and answers in the customer's language
 - **Audio Support**: Google Cloud Speech-to-Text and Text-to-Speech
 - **Analytics & Observability**: Real-time metrics dashboard and comprehensive logging
 - **Self-Improving System**: Automatic agent refinement from feedback and A/B testing
@@ -130,14 +130,7 @@ For Google Cloud Run deployment, use `GOOGLE_APPLICATION_CREDENTIALS_JSON` envir
 
 Note: `credentials.json` is already in `.gitignore` - never commit it!
 
-5. Optional - For semantic search, install additional dependencies:
-
-```bash
-pip install sentence-transformers faiss-cpu
-python -m tools.init_semantic_search
-```
-
-6. Run tests to verify setup:
+5. Run tests to verify setup:
 
 ```bash
 python -m pytest tests/

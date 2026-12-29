@@ -97,6 +97,5 @@ def generate_cache_key(prefix: str, *args) -> str:
 
 
 # Global cache instances
-faq_cache = TTLCache(ttl_seconds=3600)  # 1 hour TTL for FAQ responses
 order_cache = TTLCache(ttl_seconds=1800)  # 30 minutes TTL for order data
 
