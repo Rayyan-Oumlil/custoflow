@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field
 from typing import Optional
 import asyncio
 import os
+import secrets
+from fastapi.responses import JSONResponse
 from google.genai import types
 
 from config.settings import settings
@@ -43,6 +45,20 @@ app = FastAPI(
     description="Multi-agent customer support system",
     version="1.0.0"
 )
+
+if settings.llm_provider == "claude" and not settings.access_key:
+    raise RuntimeError("LLM_PROVIDER=claude runs on a personal subscription: set ACCESS_KEY so only you can use this API")
+
+
+@app.middleware("http")
+async def require_access_key(request: Request, call_next):
+    """With ACCESS_KEY set, only the frontend proxy (which holds the key) can call the API."""
+    if settings.access_key and request.method != "OPTIONS" and request.url.path != "/health":
+        sent = request.headers.get("X-Access-Key", "")
+        if not secrets.compare_digest(sent.encode(), settings.access_key.encode()):
+            return JSONResponse({"detail": "Access key required"}, status_code=401)
+    return await call_next(request)
+
 
 # CORS middleware - MUST be added before routes
 # Note: Cannot use allow_origins=["*"] with allow_credentials=True
@@ -431,6 +447,12 @@ async def chat(request: ChatRequest, http_request: Request):
             except Exception as e:
                 logger.warning(f"Could not update customer_id in session: {e}")
         
+        claude_history = []
+        if settings.llm_provider == "claude":
+            claude_history = conversation_history.get_history(
+                request.user_id, limit=200, session_id=session_id
+            )
+
         try:
             # Get agent response with timeout protection
             import time
@@ -441,6 +463,10 @@ async def chat(request: ChatRequest, http_request: Request):
             async def get_response():
                 """Inner async function for timeout handling."""
                 nonlocal response_text, detected_agent
+                if settings.llm_provider == "claude":
+                    from agents.claude_agent import run_claude
+                    return await run_claude(message_text, claude_history)
+
                 all_texts = []  # Collect all text responses
                 tool_results = []  # Collect tool results as fallback
                 last_tool_result = None  # Keep track of last tool result for fallback
@@ -702,7 +728,7 @@ async def chat(request: ChatRequest, http_request: Request):
             # Execute with 30 second timeout (increased for complex multi-part questions)
             result = await with_timeout(
                 get_response(),
-                timeout_seconds=30,
+                timeout_seconds=settings.chat_timeout_seconds,
                 default_response=("I apologize, but the request took too long to process. Please try again with a simpler question or break it into multiple questions.", None)
             )
             

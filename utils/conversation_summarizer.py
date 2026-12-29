@@ -51,7 +51,7 @@ class ConversationSummarizer:
         """Initialize the summarizer."""
         self._summaries: Dict[str, Dict] = _load_summaries()
         # Initialize Gemini client
-        self.client = Client(api_key=settings.google_api_key)
+        self.client = Client(api_key=settings.google_api_key) if settings.llm_provider == "gemini" else None
     
     def generate_summary(
         self,
@@ -114,47 +114,51 @@ class ConversationSummarizer:
                 ticket_issue
             )
             
-            # Generate summary using Gemini
-            # Use generate_content directly on the models object
-            # The API expects: models.generate_content(model=..., contents=..., config=...)
-            try:
-                response = self.client.models.generate_content(
-                    model=settings.model_name,
-                    contents=[types.Part(text=summary_prompt)],
-                    config=types.GenerateContentConfig(
-                        temperature=0.3,  # Lower temperature for more consistent summaries
-                        top_p=0.8,
-                        top_k=40,
-                        max_output_tokens=self._get_max_tokens(summary_length)
-                    )
-                )
-            except AttributeError:
-                # Fallback: try using the model name directly
-                # Some versions of the API might use a different syntax
-                model = getattr(self.client.models, settings.model_name.replace("-", "_"), None)
-                if model:
-                    response = model.generate_content(
+            if settings.llm_provider == "claude":
+                from utils.claude_llm import ask_claude
+                summary_text = ask_claude(summary_prompt).strip()
+            else:
+                # Generate summary using Gemini
+                # Use generate_content directly on the models object
+                # The API expects: models.generate_content(model=..., contents=..., config=...)
+                try:
+                    response = self.client.models.generate_content(
+                        model=settings.model_name,
                         contents=[types.Part(text=summary_prompt)],
                         config=types.GenerateContentConfig(
-                            temperature=0.3,
+                            temperature=0.3,  # Lower temperature for more consistent summaries
                             top_p=0.8,
                             top_k=40,
                             max_output_tokens=self._get_max_tokens(summary_length)
                         )
                     )
-                else:
-                    raise ValueError(f"Unable to access model {settings.model_name}. API may have changed.")
+                except AttributeError:
+                    # Fallback: try using the model name directly
+                    # Some versions of the API might use a different syntax
+                    model = getattr(self.client.models, settings.model_name.replace("-", "_"), None)
+                    if model:
+                        response = model.generate_content(
+                            contents=[types.Part(text=summary_prompt)],
+                            config=types.GenerateContentConfig(
+                                temperature=0.3,
+                                top_p=0.8,
+                                top_k=40,
+                                max_output_tokens=self._get_max_tokens(summary_length)
+                            )
+                        )
+                    else:
+                        raise ValueError(f"Unable to access model {settings.model_name}. API may have changed.")
             
-            # Extract text from response
-            if hasattr(response, 'text'):
-                summary_text = response.text.strip()
-            elif hasattr(response, 'candidates') and response.candidates:
-                if hasattr(response.candidates[0], 'content'):
-                    summary_text = response.candidates[0].content.parts[0].text.strip()
+                # Extract text from response
+                if hasattr(response, 'text'):
+                    summary_text = response.text.strip()
+                elif hasattr(response, 'candidates') and response.candidates:
+                    if hasattr(response.candidates[0], 'content'):
+                        summary_text = response.candidates[0].content.parts[0].text.strip()
+                    else:
+                        summary_text = str(response.candidates[0]).strip()
                 else:
-                    summary_text = str(response.candidates[0]).strip()
-            else:
-                summary_text = str(response).strip()
+                    summary_text = str(response).strip()
             
             # Parse structured summary
             structured_summary = self._parse_summary(summary_text, sentiment_info, ticket_id)

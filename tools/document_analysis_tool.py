@@ -60,7 +60,7 @@ def analyze_document(
             "error_message": "..." (if error)
         }
     """
-    if not GEMINI_AVAILABLE:
+    if settings.llm_provider == "gemini" and not GEMINI_AVAILABLE:
         return {
             "status": "error",
             "error_message": "Gemini API not available. Please install google-generativeai and pillow packages."
@@ -73,6 +73,9 @@ def analyze_document(
         # Build prompt based on analysis type
         prompt = _build_analysis_prompt(analysis_type, context)
         
+        if settings.llm_provider == "claude":
+            return _analyze_with_claude(file_data, file_type, analysis_type, prompt)
+
         # Use Google Generative AI (simpler API)
         try:
             import google.generativeai as genai
@@ -144,6 +147,22 @@ def analyze_document(
             "status": "error",
             "error_message": f"Failed to analyze document: {str(e)}"
         }
+
+
+def _analyze_with_claude(file_data: bytes, file_type: str, analysis_type: str, prompt: str) -> Dict[str, Any]:
+    if not file_type.startswith("image/"):
+        return {"status": "error", "error_message": f"Unsupported file type: {file_type}. Supported: JPG, PNG, WebP"}
+    from utils.claude_llm import ask_claude
+    text = ask_claude(prompt, image=(file_data, file_type))
+    extracted = _parse_analysis_response(text, analysis_type)
+    return {
+        "status": "success",
+        "document_type": _detect_document_type(text, analysis_type),
+        "extracted_data": extracted,
+        "text_content": text,
+        "summary": _generate_summary(text, extracted),
+        "confidence": 0.9,
+    }
 
 
 def _build_analysis_prompt(analysis_type: str, context: Optional[str] = None) -> str:

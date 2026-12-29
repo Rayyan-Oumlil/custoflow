@@ -77,6 +77,7 @@ def create_ticket(issue: str, customer_id: Optional[str] = None, priority: str =
         - Success: {"status": "success", "ticket_id": "...", "message": "..."}
         - Error: {"status": "error", "error_message": "..."}
     """
+    global _TICKETS  # reassigned below; without this the JSON fallback raised UnboundLocalError
     try:
         if not issue or not issue.strip():
             return {

@@ -1,6 +1,6 @@
 """Application Settings and Configuration"""
 import os
-from typing import Optional
+from typing import Literal, Optional
 from pydantic_settings import BaseSettings
 
 
@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     # Model Configuration
     model_name: str = "gemini-2.5-flash-lite"
     
+    # Which AI answers /chat: "gemini" (ADK multi-agent) or "claude" (Claude Agent SDK)
+    llm_provider: Literal["gemini", "claude"] = "gemini"
+    claude_model: str = "claude-haiku-5-5"
+    chat_timeout_seconds: int = 30
+
+    # Shared secret required on every request when set (see api/server.py)
+    access_key: str = ""
+
     # Application Configuration
     app_name: str = "CustoFlow"
     debug: bool = False
@@ -40,7 +48,7 @@ class Settings(BaseSettings):
 settings = Settings()
 
 # Validate API key is set
-if not settings.google_api_key:
+if settings.llm_provider == "gemini" and not settings.google_api_key:
     # Warn instead of failing at import, so tests and tooling work offline.
     # Any call to Gemini will still fail until the key is set.
     import warnings
