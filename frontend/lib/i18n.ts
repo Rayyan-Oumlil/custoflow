@@ -144,7 +144,7 @@ const fr: Messages = {
     message: "Message", placeholder: "Posez votre question", send: "Envoyer le message",
     arrives: "Arrivée", yourOrder: "Votre commande", order: "Commande", tracking: "Suivi",
     timeline: ["Commandée", "Expédiée", "En route", "Livrée"],
-    startA: "Bonjour,", startB: "que se passe-t-il ?",
+    startA: "Bonjour,", startB: "un souci ?",
     tiles: [
       { label: "Suivre ma commande", hint: "Voir où elle est", text: "Où est ma commande ?" },
       { label: "Faire un retour", hint: "Dites-nous ce qui ne va pas", text: "J'aimerais faire un retour." },

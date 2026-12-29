@@ -68,7 +68,7 @@ export default function DashboardPage() {
     { label: t.dashboard.messages, tone: "brand", value: totals.total_messages },
     { label: t.dashboard.open, tone: "lime", value: totals.open_tickets },
     { label: t.dashboard.resolved, tone: "plain", value: totals.resolved_tickets },
-    { label: t.dashboard.replyTime, tone: "ink", value: `${totals.avg_response_time.toFixed(1)} s` },
+    { label: t.dashboard.replyTime, tone: "ink", value: `${totals.avg_response_time.toLocaleString(lang, { maximumFractionDigits: 1 })} s` },
   ] : []
   const peak = Math.max(1, ...days.map((day) => day.interactions))
   const open = queueFor(tickets, "open")
