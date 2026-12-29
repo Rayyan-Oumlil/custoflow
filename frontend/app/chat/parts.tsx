@@ -11,6 +11,7 @@ export function OrderCard({ order }: { order: CustomerOrder }) {
   const step = timelineStep(order.status)
   const status = t.status[order.status] ?? order.status
   const items = order.items?.map((item) => item.name).join(", ")
+  // The dot is the design's own: French short months ("janv.") already end with one
   const eta = order.estimated_delivery && step !== null && step < 3 ? shortDate(lang, order.estimated_delivery) : null
   return (
     <section className={styles.order} aria-label={`${t.chat.order} ${order.order_id}`}>
@@ -18,7 +19,7 @@ export function OrderCard({ order }: { order: CustomerOrder }) {
         <span className={styles.eyebrow}>{eta ? t.chat.arrives : t.chat.yourOrder}</span>
         <span className={styles.chip}>{status}</span>
       </div>
-      <div className={styles.headline}>{eta ?? status}<span>.</span></div>
+      <div className={styles.headline}>{(eta ?? status).replace(/\.$/, "")}<span>.</span></div>
       <div>
         <strong>{items}</strong>
         <div className={styles.orderMeta}>

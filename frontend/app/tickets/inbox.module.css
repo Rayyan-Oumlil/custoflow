@@ -22,7 +22,7 @@
 .item[aria-current] { border-color: var(--accent); background: var(--soft); }
 .itemTop { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
 .itemTop small, .who small { color: var(--dim); font-size: 12px; }
-.issue { color: var(--dim); }
+.issue { color: var(--dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: #dcefe4; color: #0b4a36; }
 .badge[data-priority="urgent"] { background: #ffe1e7; color: #a80f36; }
 .badge[data-priority="high"] { background: #ffeccc; color: #7a4a00; }
