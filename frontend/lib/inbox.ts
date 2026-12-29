@@ -39,3 +39,10 @@ export function isRefusal(error: unknown): boolean {
 export function withStatuses(tickets: InboxTicket[], statuses: Record<string, string>): InboxTicket[] {
   return tickets.map((ticket) => (statuses[ticket.ticket_id] ? { ...ticket, status: statuses[ticket.ticket_id] } : ticket))
 }
+
+// Customer names only exist in session titles ("Liam Gagnon · …")
+export function namesFromSessions(sessions: { customer_id?: string; name?: string }[]): Record<string, string> {
+  return Object.fromEntries(sessions
+    .filter((session) => session.customer_id && session.name?.includes(" · "))
+    .map((session) => [session.customer_id as string, (session.name as string).split(" · ")[0]]))
+}

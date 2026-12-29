@@ -1,21 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import Link from "next/link"
 import { age, isDone, queueFor, type InboxTicket, type QueueTab } from "@/lib/inbox"
+import { StaffHeader } from "@/components/staff-header"
 import { Details } from "./details"
 import { useInbox } from "./use-inbox"
 import styles from "./inbox.module.css"
-
-const NAV = [
-  { label: "Inbox", href: "/tickets" },
-  { label: "Overview", href: "/overview" },
-  { label: "Orders", href: "/orders" },
-  { label: "Monitoring", href: "/monitoring" },
-  { label: "Analytics", href: "/analytics" },
-  { label: "Learning", href: "/agent-refinements" },
-  { label: "Customer chat", href: "/chat" },
-]
 
 export default function InboxPage() {
   const inbox = useInbox()
@@ -47,15 +37,7 @@ export default function InboxPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.mark} aria-hidden="true">C</div>
-        <strong>CustoFlow</strong>
-        <nav aria-label="Staff pages">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} aria-current={item.href === "/tickets" ? "page" : undefined}>{item.label}</Link>
-          ))}
-        </nav>
-      </header>
+      <StaffHeader />
 
       <div className={styles.body} data-selected={Boolean(selected)}>
         <aside className={styles.queue} aria-label="Requests">

@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { apiClient } from "@/lib/api-client"
+import { DEMO_CUSTOMERS } from "@/lib/demo-customers"
 import { findOrderId, localMessage, ownOrder, toMessages, type ChatMessage, type CustomerOrder, type HistoryEntry } from "@/lib/chat"
-import { isRefusal, withStatuses, type InboxTicket } from "@/lib/inbox"
+import { isRefusal, namesFromSessions, withStatuses, type InboxTicket } from "@/lib/inbox"
 
 const QUEUE_POLL_MS = 15_000
 const THREAD_POLL_MS = 3000
 
 export function useInbox() {
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null)
-  const [names, setNames] = useState<Record<string, string>>({})
+  const [names, setNames] = useState(DEMO_CUSTOMERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[] | null>(null)
   const [order, setOrder] = useState<CustomerOrder | null>(null)
@@ -29,14 +30,8 @@ export function useInbox() {
     } catch {
       setLoadError("We couldn't load the requests. Retrying…")
     }
-    // Names only come from session titles ("Liam Gagnon · …"); the ID is shown without them
     apiClient.get<{ customer_id?: string; name?: string }[]>("/sessions/all/active", { retries: 0 })
-      .then((sessions) => setNames((known) => ({
-        ...known,
-        ...Object.fromEntries(sessions
-          .filter((s) => s.customer_id && s.name?.includes(" · "))
-          .map((s) => [s.customer_id as string, (s.name as string).split(" · ")[0]])),
-      })))
+      .then((sessions) => setNames((known) => ({ ...known, ...namesFromSessions(sessions) })))
       .catch(() => {})
   }, [])
 

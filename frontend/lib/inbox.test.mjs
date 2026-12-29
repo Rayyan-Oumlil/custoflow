@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { age, isRefusal, queueFor, withStatuses } from "./inbox.ts"
+import { age, isRefusal, namesFromSessions, queueFor, withStatuses } from "./inbox.ts"
 
 const ticket = (id, status, priority, created_at) => ({ ticket_id: id, status, priority, created_at, issue: "x" })
 
@@ -36,4 +36,12 @@ test("withStatuses overlays a visitor's changes without touching the server data
   assert.equal(withStatuses(list, { a: "resolved" })[0].status, "resolved")
   assert.equal(withStatuses(list, {})[0].status, "open")
   assert.equal(list[0].status, "open")
+})
+
+test("namesFromSessions reads the name in front of the session title", () => {
+  assert.deepEqual(namesFromSessions([
+    { customer_id: "cust_004", name: "Liam Gagnon · Monitor still not here" },
+    { customer_id: "guest", name: "New chat" },
+    { name: "Nobody · x" },
+  ]), { cust_004: "Liam Gagnon" })
 })
