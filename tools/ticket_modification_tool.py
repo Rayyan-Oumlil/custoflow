@@ -6,6 +6,12 @@ from pathlib import Path
 
 # Add utils to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from utils import supabase_client
+
+CLOSED_MESSAGE = (
+    "Thank you for contacting us! Your ticket has been resolved and closed. "
+    "If you need any further assistance, please don't hesitate to reach out. Have a great day!"
+)
 
 
 def update_ticket_status(ticket_id: str, new_status: str, note: Optional[str] = None) -> Dict[str, any]:
@@ -43,109 +49,27 @@ def update_ticket_status(ticket_id: str, new_status: str, note: Optional[str] = 
         session_id = existing_ticket.get("session_id")
         user_id = existing_ticket.get("user_id")
         
-        # Update ticket status via Supabase or JSON
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED, update_ticket_status as supabase_update, close_session, add_message
-            if SUPABASE_ENABLED:
-                success = supabase_update(ticket_id, new_status.lower())
-                if success:
-                    # If ticket is being closed, send thank you message and close session
-                    if new_status.lower() == "closed" and session_id and user_id:
-                        try:
-                            # Send automatic thank you message to customer BEFORE closing session
-                            thank_you_message = "Thank you for contacting us! Your ticket has been resolved and closed. If you need any further assistance, please don't hesitate to reach out. Have a great day!"
-                            add_message(
-                                user_id=user_id,
-                                session_id=session_id,
-                                role="assistant",
-                                content=thank_you_message,
-                                metadata={"agent_used": "system", "is_system_message": True, "ticket_closed": True},
-                                is_human_agent=False
-                            )
-                            print(f"[TICKET] Sent thank you message to customer for ticket {ticket_id}")
-                            
-                            # Close session AFTER sending message
-                            close_session(session_id)
-                            print(f"[TICKET] Session {session_id} closed automatically after ticket closure")
-                        except Exception as e:
-                            print(f"[WARNING] Failed to send message or close session {session_id}: {e}")
-                    
-                    return {
-                        "status": "success",
-                        "message": f"Ticket {ticket_id} status updated to {new_status}.",
-                        "ticket_id": ticket_id,
-                        "previous_status": existing_ticket.get("status"),
-                        "new_status": new_status.lower()
-                    }
-        except Exception as e:
-            pass  # Fallback to JSON
-        
-        # Fallback to JSON
-        from tools.ticket_tool import get_all_tickets, save_tickets, load_tickets
-        tickets = load_tickets()  # Reload to get latest
-        if isinstance(tickets, dict) and ticket_id in tickets:
-            tickets[ticket_id]["status"] = new_status.lower()
-            tickets[ticket_id]["updated_at"] = datetime.now().isoformat()
-            if note:
-                if "notes" not in tickets[ticket_id]:
-                    tickets[ticket_id]["notes"] = []
-                tickets[ticket_id]["notes"].append({
-                    "note": note,
-                    "timestamp": datetime.now().isoformat(),
-                    "type": "status_change"
-                })
-            save_tickets(tickets)
-            
-            # Update global cache to ensure get_ticket_status can find it
-            import tools.ticket_tool as ticket_module
-            ticket_module._TICKETS = tickets
-            # Also update the specific ticket in cache
-            if ticket_id in tickets:
-                ticket_module._TICKETS[ticket_id] = tickets[ticket_id]
-            
-            # Close session if ticket is being closed (only if Supabase is enabled)
-            if new_status.lower() == "closed" and session_id:
-                try:
-                    from utils.supabase_client import SUPABASE_ENABLED, close_session, add_message
-                    if SUPABASE_ENABLED:
-                        user_id = existing_ticket.get("user_id")
-                        
-                        # Send automatic thank you message to customer BEFORE closing session
-                        if user_id:
-                            thank_you_message = "Thank you for contacting us! Your ticket has been resolved and closed. If you need any further assistance, please don't hesitate to reach out. Have a great day!"
-                            try:
-                                add_message(
-                                    user_id=user_id,
-                                    session_id=session_id,
-                                    role="assistant",
-                                    content=thank_you_message,
-                                    metadata={"agent_used": "system", "is_system_message": True, "ticket_closed": True},
-                                    is_human_agent=False
-                                )
-                                print(f"[TICKET] Sent thank you message to customer for ticket {ticket_id}")
-                            except Exception as msg_error:
-                                print(f"[WARNING] Failed to send message: {msg_error}")
-                        
-                        # Close session AFTER sending message
-                        try:
-                            close_session(session_id)
-                            print(f"[TICKET] Session {session_id} closed automatically after ticket closure")
-                        except Exception as close_error:
-                            print(f"[WARNING] Failed to close session: {close_error}")
-                except Exception as e:
-                    print(f"[WARNING] Failed to send message or close session {session_id}: {e}")
-            
+        new_status = new_status.lower()
+        if not supabase_client.update_ticket_status(ticket_id, new_status):
             return {
-                "status": "success",
-                "message": f"Ticket {ticket_id} status updated to {new_status}.",
-                "ticket_id": ticket_id,
-                "previous_status": existing_ticket.get("status"),
-                "new_status": new_status.lower()
+                "status": "error",
+                "error_message": f"Could not update ticket {ticket_id}"
             }
-        
+        if new_status == "closed" and session_id and user_id:
+            supabase_client.add_message(
+                user_id=user_id,
+                session_id=session_id,
+                role="assistant",
+                content=CLOSED_MESSAGE,
+                metadata={"agent_used": "system", "is_system_message": True, "ticket_closed": True},
+            )
+            supabase_client.close_session(session_id)
         return {
-            "status": "error",
-            "error_message": f"Ticket {ticket_id} not found"
+            "status": "success",
+            "message": f"Ticket {ticket_id} status updated to {new_status}.",
+            "ticket_id": ticket_id,
+            "previous_status": existing_ticket.get("status"),
+            "new_status": new_status
         }
     
     except Exception as e:
@@ -260,18 +184,19 @@ def cancel_ticket(ticket_id: Optional[str] = None, reason: Optional[str] = None)
                 "error_message": f"Ticket {ticket_id} is already closed."
             }
         
-        # Cancel the ticket (set status to closed)
-        result = update_ticket_status(
-            ticket_id=ticket_id,
-            new_status="closed",
-            note=reason or "Cancelled by customer request via agent"
-        )
-        
-        if result.get("status") == "success":
-            result["message"] = f"Ticket {ticket_id} has been cancelled successfully."
-            # Session will be closed only when ticket is closed (status = "closed"), not when cancelled
-        
-        return result
+        # Unlike staff closing a ticket, this keeps the chat open: the customer is still in it
+        if not supabase_client.update_ticket_status(ticket_id, "closed"):
+            return {
+                "status": "error",
+                "error_message": f"Could not cancel ticket {ticket_id}"
+            }
+        return {
+            "status": "success",
+            "message": f"Ticket {ticket_id} has been cancelled successfully.",
+            "ticket_id": ticket_id,
+            "previous_status": current_status,
+            "new_status": "closed"
+        }
     
     except Exception as e:
         return {
@@ -310,31 +235,17 @@ def update_ticket_priority(ticket_id: str, new_priority: str) -> Dict[str, any]:
                 "error_message": f"Ticket {ticket_id} not found"
             }
         
-        # Update via Supabase
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    supabase.table("tickets").update({
-                        "priority": new_priority.lower(),
-                        "updated_at": datetime.now().isoformat()
-                    }).eq("ticket_id", ticket_id).execute()
-                    
-                    return {
-                        "status": "success",
-                        "message": f"Ticket {ticket_id} priority updated to {new_priority}.",
-                        "ticket_id": ticket_id,
-                        "new_priority": new_priority.lower()
-                    }
-        except Exception as e:
-            pass  # Fallback to JSON
+        if supabase_client.SUPABASE_ENABLED:
+            supabase_client.supabase.table("tickets").update({
+                "priority": new_priority.lower(),
+                "updated_at": datetime.now().isoformat()
+            }).eq("ticket_id", ticket_id).execute()
+            return {
+                "status": "success",
+                "message": f"Ticket {ticket_id} priority updated to {new_priority}.",
+                "ticket_id": ticket_id,
+                "new_priority": new_priority.lower()
+            }
         
         # Fallback to JSON
         from tools.ticket_tool import get_all_tickets, save_tickets, load_tickets

@@ -147,17 +147,10 @@ def _get_order_from_tracking(tracking_number: str) -> Optional[Dict]:
         # Try Supabase first
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                result = supabase.table("orders").select("*").eq("tracking_number", tracking_number).limit(1).execute()
-                if result.data and len(result.data) > 0:
-                    return result.data[0]
+            from utils.supabase_client import supabase
+            result = supabase.table("orders").select("*").eq("tracking_number", tracking_number).limit(1).execute()
+            if result.data and len(result.data) > 0:
+                return result.data[0]
     except Exception as e:
         print(f"Warning: Could not get order from Supabase: {e}")
 

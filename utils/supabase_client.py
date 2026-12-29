@@ -25,31 +25,35 @@ def _load_env_file():
         load_dotenv()
         return False
 
-try:
-    from supabase import create_client, Client
-    
-    # Charger les variables d'environnement (fichier .env si présent)
-    # Note: Dans Cloud Run, les variables sont déjà dans l'environnement
-    _load_env_file()
-    
-    # Récupérer les variables d'environnement (depuis .env ou variables système)
-    SUPABASE_URL = os.getenv("SUPABASE_URL")
-    SUPABASE_KEY = os.getenv("SUPABASE_KEY")
-    
-    if SUPABASE_URL and SUPABASE_KEY:
-        try:
-            supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-            SUPABASE_ENABLED = True
-            print(f"Supabase enabled: {SUPABASE_URL[:30]}...")
-        except Exception as e:
-            SUPABASE_ENABLED = False
-            print(f"Supabase initialization error: {e}. Using JSON files.")
-    else:
-        SUPABASE_ENABLED = False
-        print("Supabase not configured (SUPABASE_URL or SUPABASE_KEY missing). Using JSON files.")
-except ImportError:
-    SUPABASE_ENABLED = False
-    print("Supabase not installed. Using JSON files.")
+from utils.workspace import current_workspace
+
+_load_env_file()
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+SUPABASE_ENABLED = bool(SUPABASE_URL and SUPABASE_KEY)
+
+
+def _tag_with_workspace(request) -> None:
+    """Row-level security reads this header; without it the database returns no rows."""
+    workspace = current_workspace()
+    if workspace:
+        request.headers["X-Workspace"] = workspace
+
+
+def _connect():
+    from supabase import create_client
+    client = create_client(SUPABASE_URL, SUPABASE_KEY)
+    client.postgrest.session.event_hooks["request"].append(_tag_with_workspace)
+    return client
+
+
+# The only database client in the app. None means JSON files (tests and local use).
+supabase = _connect() if SUPABASE_ENABLED else None
+
+
+def open_workspace(workspace: str) -> None:
+    """Create the visitor's copy of the demo data on their first request."""
+    supabase.rpc("open_workspace", {"ws": workspace}).execute()
 
 
 # Sessions
@@ -61,16 +65,10 @@ def get_session(session_id: str) -> Optional[Dict]:
         from memory.session_metadata import session_metadata
         return session_metadata.get_session(session_id)
     
-    try:
-        result = supabase.table("sessions").select("*").eq("session_id", session_id).execute()
-        if result.data:
-            return result.data[0]
-        return None
-    except Exception as e:
-        print(f"Erreur Supabase get_session: {e}. Fallback vers JSON.")
-        # Fallback vers JSON si Supabase échoue
-        from memory.session_metadata import session_metadata
-        return session_metadata.get_session(session_id)
+    result = supabase.table("sessions").select("*").eq("session_id", session_id).execute()
+    if result.data:
+        return result.data[0]
+    return None
 
 
 def create_session(session_id: str, user_id: str, name: Optional[str] = None, customer_id: Optional[str] = None) -> Dict:
@@ -83,47 +81,41 @@ def create_session(session_id: str, user_id: str, name: Optional[str] = None, cu
     # "Cust_001" becomes "cust_001" for consistency
     normalized_customer_id = customer_id.lower() if customer_id else None
     
-    try:
-        # Store BOTH user_id and customer_id in Supabase
-        # user_id: Required by Google ADK (can change between browsers/devices)
-        # customer_id: Stable identifier for finding all customer sessions (normalized to lowercase)
-        session_data = {
-            "session_id": session_id,
-            "user_id": user_id,  # For Google ADK compatibility
-            "customer_id": normalized_customer_id,  # For session retrieval (primary key)
-            "name": name or f"Session {session_id[-8:]}",
-            "created_at": datetime.now().isoformat(),
-            "updated_at": datetime.now().isoformat(),
-            "message_count": 0
-        }
+    # Store BOTH user_id and customer_id in Supabase
+    # user_id: Required by Google ADK (can change between browsers/devices)
+    # customer_id: Stable identifier for finding all customer sessions (normalized to lowercase)
+    session_data = {
+        "session_id": session_id,
+        "user_id": user_id,  # For Google ADK compatibility
+        "customer_id": normalized_customer_id,  # For session retrieval (primary key)
+        "name": name or f"Session {session_id[-8:]}",
+        "created_at": datetime.now().isoformat(),
+        "updated_at": datetime.now().isoformat(),
+        "message_count": 0
+    }
         
-        print(f"Creating session in Supabase: session_id={session_id}, user_id={user_id}, customer_id={normalized_customer_id}")
+    print(f"Creating session in Supabase: session_id={session_id}, user_id={user_id}, customer_id={normalized_customer_id}")
         
-        # First, try to insert the session
-        result = supabase.table("sessions").upsert(session_data).execute()
+    # First, try to insert the session
+    result = supabase.table("sessions").upsert(session_data).execute()
         
-        # If customer_id was provided, ensure it's set (in case upsert didn't work correctly)
-        if normalized_customer_id:
-            if result.data:
-                # Double-check and update customer_id if needed
-                existing = result.data[0] if result.data else {}
-                if existing.get("customer_id") != normalized_customer_id:
-                    print(f"Updating customer_id for session {session_id} from {existing.get('customer_id')} to {normalized_customer_id}")
-                    supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
-                    existing["customer_id"] = normalized_customer_id
-            else:
-                # If no data returned, try to update directly
-                print(f"Updating customer_id for session {session_id} to {normalized_customer_id} (no data in result)")
+    # If customer_id was provided, ensure it's set (in case upsert didn't work correctly)
+    if normalized_customer_id:
+        if result.data:
+            # Double-check and update customer_id if needed
+            existing = result.data[0] if result.data else {}
+            if existing.get("customer_id") != normalized_customer_id:
+                print(f"Updating customer_id for session {session_id} from {existing.get('customer_id')} to {normalized_customer_id}")
                 supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
+                existing["customer_id"] = normalized_customer_id
+        else:
+            # If no data returned, try to update directly
+            print(f"Updating customer_id for session {session_id} to {normalized_customer_id} (no data in result)")
+            supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
         
-        final_result = result.data[0] if result.data else session_data
-        print(f"Session created successfully: customer_id={final_result.get('customer_id')}")
-        return final_result
-    except Exception as e:
-        print(f"Erreur Supabase create_session: {e}. Fallback vers JSON.")
-        # Fallback vers JSON si Supabase échoue
-        from memory.session_metadata import session_metadata
-        return session_metadata.create_session(session_id, user_id, name, customer_id)
+    final_result = result.data[0] if result.data else session_data
+    print(f"Session created successfully: customer_id={final_result.get('customer_id')}")
+    return final_result
 
 
 def get_user_sessions(user_id: str, customer_id: Optional[str] = None) -> List[Dict]:
@@ -132,34 +124,28 @@ def get_user_sessions(user_id: str, customer_id: Optional[str] = None) -> List[D
         from memory.session_metadata import session_metadata
         return session_metadata.get_user_sessions(user_id, customer_id)
     
-    try:
-        # If customer_id is provided, IGNORE user_id completely and search only by customer_id
-        # This is more reliable than user_id which can change between browsers/sessions
-        if customer_id:
-            # Get all sessions for this customer_id (case-insensitive)
-            # IGNORE user_id completely - only use customer_id
-            customer_id_lower = customer_id.lower()
-            result = supabase.table("sessions").select("*").order("updated_at", desc=True).execute()
-            sessions = result.data or []
-            # Filter ONLY by customer_id (ignore user_id completely)
-            filtered_sessions = [
-                s for s in sessions 
-                if s.get("customer_id") and s.get("customer_id").lower() == customer_id_lower
-            ]
-            print(f"[SUPABASE] Retrieved {len(filtered_sessions)} sessions from Supabase for customer_id={customer_id} (user_id IGNORED)")
-            return filtered_sessions
-        else:
-            # If no customer_id, filter by user_id only (fallback for backward compatibility)
-            query = supabase.table("sessions").select("*").eq("user_id", user_id)
-            result = query.order("updated_at", desc=True).execute()
-            sessions = result.data or []
-            print(f"[SUPABASE] Retrieved {len(sessions)} sessions from Supabase for user {user_id}")
-            return sessions
-    except Exception as e:
-        print(f"[SUPABASE] Error get_user_sessions: {e}")
-        # Fallback to JSON on error
-        from memory.session_metadata import session_metadata
-        return session_metadata.get_user_sessions(user_id, customer_id)
+    # If customer_id is provided, IGNORE user_id completely and search only by customer_id
+    # This is more reliable than user_id which can change between browsers/sessions
+    if customer_id:
+        # Get all sessions for this customer_id (case-insensitive)
+        # IGNORE user_id completely - only use customer_id
+        customer_id_lower = customer_id.lower()
+        result = supabase.table("sessions").select("*").order("updated_at", desc=True).execute()
+        sessions = result.data or []
+        # Filter ONLY by customer_id (ignore user_id completely)
+        filtered_sessions = [
+            s for s in sessions 
+            if s.get("customer_id") and s.get("customer_id").lower() == customer_id_lower
+        ]
+        print(f"[SUPABASE] Retrieved {len(filtered_sessions)} sessions from Supabase for customer_id={customer_id} (user_id IGNORED)")
+        return filtered_sessions
+    else:
+        # If no customer_id, filter by user_id only (fallback for backward compatibility)
+        query = supabase.table("sessions").select("*").eq("user_id", user_id)
+        result = query.order("updated_at", desc=True).execute()
+        sessions = result.data or []
+        print(f"[SUPABASE] Retrieved {len(sessions)} sessions from Supabase for user {user_id}")
+        return sessions
 
 
 def close_session(session_id: str) -> bool:
@@ -251,34 +237,24 @@ def add_message(
         conversation_history.add_message(user_id, session_id, role, content, metadata)
         return
     
-    try:
-        message_data = {
-            "user_id": user_id,
-            "session_id": session_id,
-            "role": role,
-            "content": content,
-            "metadata": metadata or {},
-            "timestamp": datetime.now().isoformat()
-        }
+    message_data = {
+        "user_id": user_id,
+        "session_id": session_id,
+        "role": role,
+        "content": content,
+        "metadata": metadata or {},
+        "timestamp": datetime.now().isoformat()
+    }
         
-        # Add human agent flag to metadata
-        if is_human_agent:
-            message_data["metadata"]["is_human_agent"] = True
-            message_data["metadata"]["agent_used"] = "human_agent"
+    # Add human agent flag to metadata
+    if is_human_agent:
+        message_data["metadata"]["is_human_agent"] = True
+        message_data["metadata"]["agent_used"] = "human_agent"
         
-        supabase.table("messages").insert(message_data).execute()
+    supabase.table("messages").insert(message_data).execute()
         
-        # Update message_count in sessions table
-        increment_message_count(session_id)
-    except Exception as e:
-        print(f"Erreur Supabase add_message: {e}. Fallback vers JSON.")
-        # Fallback vers JSON si Supabase échoue
-        from memory.conversation_history import conversation_history
-        metadata = metadata or {}
-        if is_human_agent:
-            metadata["is_human_agent"] = True
-            metadata["agent_used"] = "human_agent"
-        conversation_history.add_message(user_id, session_id, role, content, metadata)
+    # Update message_count in sessions table
+    increment_message_count(session_id)
 
 
 def get_messages(user_id: str, session_id: Optional[str] = None, limit: int = 100) -> List[Dict]:
@@ -287,28 +263,22 @@ def get_messages(user_id: str, session_id: Optional[str] = None, limit: int = 10
         from memory.conversation_history import conversation_history
         return conversation_history.get_history(user_id, limit=limit, session_id=session_id)
     
-    try:
-        # If session_id is provided, search ONLY by session_id (ignore user_id)
-        # This is because user_id can change between browsers, but session_id is stable
-        if session_id:
-            # Search ONLY by session_id - user_id is ignored
-            query = supabase.table("messages").select("*").eq("session_id", session_id)
-            result = query.order("timestamp", desc=False).limit(limit).execute()
-            messages = result.data or []
-            print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for session_id={session_id} (user_id ignored)")
-            return messages
-        else:
-            # If no session_id, filter by user_id only
-            query = supabase.table("messages").select("*").eq("user_id", user_id)
-            result = query.order("timestamp", desc=False).limit(limit).execute()
-            messages = result.data or []
-            print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for user_id={user_id}")
-            return messages
-    except Exception as e:
-        print(f"Erreur Supabase get_messages: {e}. Fallback vers JSON.")
-        # Fallback vers JSON si Supabase échoue
-        from memory.conversation_history import conversation_history
-        return conversation_history.get_history(user_id, limit=limit, session_id=session_id)
+    # If session_id is provided, search ONLY by session_id (ignore user_id)
+    # This is because user_id can change between browsers, but session_id is stable
+    if session_id:
+        # Search ONLY by session_id - user_id is ignored
+        query = supabase.table("messages").select("*").eq("session_id", session_id)
+        result = query.order("timestamp", desc=False).limit(limit).execute()
+        messages = result.data or []
+        print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for session_id={session_id} (user_id ignored)")
+        return messages
+    else:
+        # If no session_id, filter by user_id only
+        query = supabase.table("messages").select("*").eq("user_id", user_id)
+        result = query.order("timestamp", desc=False).limit(limit).execute()
+        messages = result.data or []
+        print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for user_id={user_id}")
+        return messages
 
 
 # Tickets
@@ -433,9 +403,7 @@ def get_tickets(session_id: Optional[str] = None) -> List[Dict]:
 # Orders
 
 def get_orders(customer_id: Optional[str] = None) -> List[Dict]:
-    """Récupérer les commandes avec mise à jour automatique du statut si estimated_delivery est passée."""
-    from datetime import datetime, date
-    
+    """Récupérer les commandes """
     if not SUPABASE_ENABLED:
         from tools.order_tool import get_all_orders
         orders = get_all_orders()
@@ -445,73 +413,17 @@ def get_orders(customer_id: Optional[str] = None) -> List[Dict]:
         return orders
     
     # Prioritize Supabase
-    try:
-        query = supabase.table("orders").select("*")
+    query = supabase.table("orders").select("*")
         
-        if customer_id:
-            query = query.eq("customer_id", customer_id)
+    if customer_id:
+        query = query.eq("customer_id", customer_id)
         
-        result = query.order("created_at", desc=True).execute()
-        orders = result.data or []
-        print(f"[SUPABASE] Retrieved {len(orders)} orders from Supabase")
-    except Exception as e:
-        print(f"[SUPABASE] Error get_orders: {e}")
-        import traceback
-        traceback.print_exc()
-        # Fallback to JSON on error
-        from tools.order_tool import get_all_orders
-        orders = get_all_orders()
-        if customer_id:
-            orders = [o for o in orders if o.get("customer_id") == customer_id]
-        print(f"[ORDERS] Fallback to JSON: {len(orders)} orders")
-        return orders
-    
-    # Check each order and update status based on estimated_delivery date
-    today = date.today()
-    updated_orders = []
-    
-    for order in orders:
-        estimated_delivery = order.get("estimated_delivery")
-        current_status = order.get("status", "").lower()
-        
-        # Only update if status is not "delivered" or "cancelled"
-        if estimated_delivery and current_status not in ["delivered", "cancelled"]:
-            try:
-                # Parse the date (handle both date strings and datetime strings)
-                if isinstance(estimated_delivery, str):
-                    # Try parsing as date first
-                    try:
-                        delivery_date = datetime.strptime(estimated_delivery.split("T")[0], "%Y-%m-%d").date()
-                    except:
-                        delivery_date = datetime.strptime(estimated_delivery, "%Y-%m-%d").date()
-                else:
-                    delivery_date = estimated_delivery
-                
-                new_status = None
-                
-                # Only auto-update if status is not "delivered" or "cancelled"
-                if current_status not in ["delivered", "cancelled"]:
-                    # If date has passed (current date is after estimated_delivery) → "delivery_soon"
-                    if delivery_date < today:
-                        new_status = "delivery_soon"
-                        order["status"] = "delivery_soon"
-                    # If date is in the future → "delivering"
-                    elif delivery_date >= today:
-                        new_status = "delivering"
-                        order["status"] = "delivering"
-                
-                # Update in database if status changed
-                if new_status and SUPABASE_ENABLED:
-                    try:
-                        supabase.table("orders").update({"status": new_status}).eq("order_id", order.get("order_id")).execute()
-                    except Exception as e:
-                        print(f"Warning: Could not update order status in Supabase: {e}")
-            except Exception as e:
-                print(f"Warning: Could not parse estimated_delivery for order {order.get('order_id')}: {e}")
-        
-        updated_orders.append(order)
-    
-    return updated_orders
+    result = query.order("created_at", desc=True).execute()
+    orders = result.data or []
+    print(f"[SUPABASE] Retrieved {len(orders)} orders from Supabase")
+
+
+    return orders
 
 
 # Conversation Summaries
@@ -561,7 +473,7 @@ def save_conversation_summary(
             "updated_at": datetime.now().isoformat()
         }
         
-        result = supabase.table("conversation_summaries").upsert(summary_data).execute()
+        result = supabase.table("conversation_summaries").upsert(summary_data, on_conflict="workspace,summary_key").execute()
         return result.data[0] if result.data else summary_data
     except Exception as e:
         print(f"Erreur Supabase save_conversation_summary: {e}")

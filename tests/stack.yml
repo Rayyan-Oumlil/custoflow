@@ -1,0 +1,35 @@
+# Throwaway database for tests/test_workspaces.py:
+#   docker compose -f tests/stack.yml run --rm tests; docker compose -f tests/stack.yml down -v
+name: custoflow-test
+services:
+  db:
+    image: postgres:15-alpine
+    environment: { POSTGRES_DB: custoflow, POSTGRES_PASSWORD: test }
+    tmpfs: [/var/lib/postgresql/data]
+    volumes:
+      - ../db/schema.sql:/docker-entrypoint-initdb.d/1.sql:ro
+      - ../db/workspaces.sql:/docker-entrypoint-initdb.d/2.sql:ro
+      - ../data/seed.sql:/docker-entrypoint-initdb.d/3.sql:ro  # python scripts/seed_demo_data.py > data/seed.sql
+    healthcheck: { test: "pg_isready -h 127.0.0.1 -U postgres -d custoflow", interval: 1s, retries: 60 }
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      PGRST_DB_URI: postgres://postgres:test@db:5432/custoflow
+      PGRST_DB_SCHEMAS: public
+      PGRST_JWT_SECRET: local-test-secret-at-least-32-characters
+    depends_on: { db: { condition: service_healthy } }
+  supabase:
+    image: caddy:2-alpine
+    command: sh -c 'printf ":80 {\n handle_path /rest/v1/* {\n reverse_proxy rest:3000\n }\n}\n" > /tmp/C && caddy run --adapter caddyfile --config /tmp/C'
+    depends_on: [rest]
+  tests:
+    image: ${CF_IMG:-custoflow-custoflow-api}
+    working_dir: /w
+    volumes: ["..:/w"]
+    environment:
+      GOOGLE_API_KEY: dummy
+      SUPABASE_URL: http://supabase:80
+      # {"role":"service_role"} signed with the secret above
+      SUPABASE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.h-5Xw7Ses-diCMj86OLx8cmwalQ8N8a5h4mU49g3y5o
+    command: python -m pytest -q --no-header tests/test_workspaces.py
+    depends_on: [supabase]

@@ -15,8 +15,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
 
+from utils.workspace import current_workspace
+
 _FILE = Path(__file__).resolve().parent.parent / "data" / "session_signals.json"
 _lock = threading.Lock()
+MAX_SIGNALS = 2000
 
 NEGATIVE = {
     "angry", "annoyed", "awful", "bad", "broken", "cancel", "complaint", "damaged", "delay", "delayed",
@@ -64,12 +67,19 @@ def _load() -> Dict[str, Dict]:
         return {}
 
 
+def _prefix() -> str:
+    # The seeded chats have the same IDs in every visitor's workspace
+    workspace = current_workspace()
+    return f"{workspace}/" if workspace else ""
+
+
 def record(session_id: str, text: str) -> Dict:
     """Classify a customer message and update the session's signal."""
     result = classify(text)
     with _lock:
         data = _load()
-        prev = data.get(session_id, {})
+        key = _prefix() + session_id
+        prev = data.get(key, {})
         streak = prev.get("negative_streak", 0) + 1 if result["sentiment"] == "negative" else 0
         signal = {
             **result,
@@ -77,7 +87,9 @@ def record(session_id: str, text: str) -> Dict:
             "needs_human": streak >= 2 or result["urgency"] == "high" or prev.get("needs_human", False),
             "updated_at": datetime.now().isoformat(),
         }
-        data[session_id] = signal
+        data[key] = signal
+        # Visitors leave: keep the most recent signals only
+        data = dict(sorted(data.items(), key=lambda item: item[1].get("updated_at", ""))[-MAX_SIGNALS:])
         try:
             _FILE.parent.mkdir(parents=True, exist_ok=True)
             _FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -88,9 +100,10 @@ def record(session_id: str, text: str) -> Dict:
 
 def get(session_id: str) -> Optional[Dict]:
     with _lock:
-        return _load().get(session_id)
+        return _load().get(_prefix() + session_id)
 
 
 def all_signals() -> Dict[str, Dict]:
+    prefix = _prefix()
     with _lock:
-        return _load()
+        return {key[len(prefix):]: signal for key, signal in _load().items() if key.startswith(prefix)}

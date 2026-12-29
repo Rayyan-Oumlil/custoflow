@@ -2,6 +2,7 @@
 from typing import Dict, Optional
 from datetime import datetime
 import sys
+import uuid
 from pathlib import Path
 
 # Add utils to path
@@ -473,40 +474,17 @@ def request_refund(order_id: str, reason: str, amount: Optional[float] = None) -
         if note_result.get("status") == "error":
             return note_result
         
-        # Try to create a refund record in Supabase if available
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                import uuid
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    refund_id = f"REFUND-{uuid.uuid4().hex[:8].upper()}"
-                    
-                    refund_data = {
-                        "refund_id": refund_id,
-                        "order_id": order_id,
-                        "customer_id": existing_order.get("customer_id"),
-                        "amount": refund_amount,
-                        "reason": reason.strip(),
-                        "status": "pending",
-                        "requested_at": datetime.now().isoformat(),
-                        "created_at": datetime.now().isoformat()
-                    }
-                    
-                    # Try to insert into refunds table (if it exists)
-                    try:
-                        supabase.table("refunds").insert(refund_data).execute()
-                    except Exception:
-                        # Table might not exist, that's okay - we have the note
-                        pass
-        except Exception:
-            pass  # Continue even if Supabase insert fails
+        from utils.supabase_client import SUPABASE_ENABLED, supabase
+        if SUPABASE_ENABLED:
+            supabase.table("refunds").insert({
+                "refund_id": f"REFUND-{uuid.uuid4().hex[:8].upper()}",
+                "order_id": order_id,
+                "customer_id": existing_order.get("customer_id"),
+                "amount": refund_amount,
+                "reason": reason.strip(),
+                "status": "pending",
+                "requested_at": datetime.now().isoformat(),
+            }).execute()
         
         return {
             "status": "success",

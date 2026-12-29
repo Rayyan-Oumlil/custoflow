@@ -1,15 +1,15 @@
-"""Print SQL that replaces all CustoFlow data with a fictional demo dataset.
+"""Print SQL that replaces the demo template every new visitor gets a copy of.
 
-Every person, order and conversation here is invented. Running the SQL DELETES
-the existing rows, so take a pg_dump first:
+Every person, order and conversation here is invented. Only workspace 'seed' changes;
+visitors who already have a copy keep it:
 
-    python scripts/seed_demo_data.py | psql -v ON_ERROR_STOP=1 -d custoflow
+    python scripts/seed_demo_data.py | psql -v ON_ERROR_STOP=1 -U postgres -d custoflow
 """
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 # Dates are relative to the day of seeding, so the demo never looks stale
-NOW = datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=20)
+NOW = datetime.now(timezone.utc).replace(tzinfo=None).replace(second=0, microsecond=0) - timedelta(minutes=20)
 
 
 def ago(days: float = 0, minutes: float = 0) -> datetime:
@@ -150,6 +150,7 @@ def sql(value) -> str:
 
 
 def insert(table: str, **row) -> str:
+    row = {"workspace": "seed", **row}
     return f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join(map(sql, row.values()))});"
 
 
@@ -161,8 +162,7 @@ def order_rows():
             total=round(sum(q * p for _, q, p in items), 2),
             items=[{"name": n, "quantity": q, "price": p} for n, q, p in items],
             notes=[], tracking_number=tracking,
-            # The API rewrites the status of any dated, undelivered order, so processing ones get no date
-            estimated_delivery=None if eta is None or status == "processing" else str((NOW + timedelta(days=eta)).date()),
+            estimated_delivery=None if eta is None else str((NOW + timedelta(days=eta)).date()),
             created_at=ago(ordered), updated_at=ago(min(ordered, 1)),
         )
 
@@ -205,11 +205,8 @@ def ticket_rows():
 
 def main() -> None:
     print("BEGIN;")
-    print(
-        "TRUNCATE analytics_interactions, auto_learning, conversation_summaries, "
-        "kb_updates_from_feedback, feedback_insights, agent_refinements, feedback, "
-        "refunds, tickets, messages, sessions, orders RESTART IDENTITY;"
-    )
+    print("DELETE FROM workspaces WHERE id = 'seed';")
+    print("INSERT INTO workspaces (id) VALUES ('seed');")
     for row in [*order_rows(), *chat_rows(), *ticket_rows()]:
         print(row)
     print("COMMIT;")

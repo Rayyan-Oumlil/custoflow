@@ -198,60 +198,50 @@ def add_order(order_data: Dict) -> bool:
             return False
         
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # Prepare order data for Supabase
-                    # Note: Supabase table has 'created_at' but not 'order_date'
-                    # Use 'order_date' from order_data if available, otherwise use 'created_at'
-                    order_date_value = order_data.get("order_date") or order_data.get("created_at")
-                    created_at_value = order_data.get("created_at") or order_data.get("order_date") or datetime.now().isoformat()
-                    
-                    supabase_order = {
-                        "order_id": order_data.get("order_id"),
-                        "customer_id": order_data.get("customer_id"),
-                        "status": order_data.get("status"),
-                        "items": order_data.get("items", []),
-                        "total": order_data.get("total", 0),
-                        "notes": order_data.get("notes", []),  # Include notes field
-                        "tracking_number": order_data.get("tracking_number"),
-                        "estimated_delivery": order_data.get("estimated_delivery"),
-                        "created_at": created_at_value,
-                        "updated_at": datetime.now().isoformat(),
-                    }
-                    
-                    # Only include shipped_at if it exists in the schema (it might not)
-                    # Check if shipped_at exists, otherwise skip it
-                    if order_data.get("shipped_at") or order_data.get("shipped_date"):
-                        # Note: shipped_at might not be in the schema, so we'll skip it for now
-                        # If you need shipped_at, add it to the schema first
-                        pass
-                    # Insert or update in Supabase
-                    supabase.table("orders").upsert(supabase_order).execute()
-                    
-                    # Invalidate cache (with error handling)
-                    try:
-                        cache_key = generate_cache_key("order", order_id)
-                        if hasattr(order_cache, 'delete'):
-                            order_cache.delete(cache_key)
-                        error_cache_key = generate_cache_key("order_error", order_id)
-                        if hasattr(order_cache, 'delete'):
-                            order_cache.delete(error_cache_key)
-                    except Exception:
-                        pass  # Cache invalidation is optional
-                    
-                    # Return True if Supabase is enabled (don't need to save to JSON)
-                    return True
-        except Exception as e:
-            print(f"Warning: Could not save order to Supabase: {e}. Falling back to JSON.")
+        from utils.supabase_client import SUPABASE_ENABLED
+        if SUPABASE_ENABLED:
+            from utils.supabase_client import supabase
+            # Prepare order data for Supabase
+            # Note: Supabase table has 'created_at' but not 'order_date'
+            # Use 'order_date' from order_data if available, otherwise use 'created_at'
+            order_date_value = order_data.get("order_date") or order_data.get("created_at")
+            created_at_value = order_data.get("created_at") or order_data.get("order_date") or datetime.now().isoformat()
+                
+            supabase_order = {
+                "order_id": order_data.get("order_id"),
+                "customer_id": order_data.get("customer_id"),
+                "status": order_data.get("status"),
+                "items": order_data.get("items", []),
+                "total": order_data.get("total", 0),
+                "notes": order_data.get("notes", []),  # Include notes field
+                "tracking_number": order_data.get("tracking_number"),
+                "estimated_delivery": order_data.get("estimated_delivery"),
+                "created_at": created_at_value,
+                "updated_at": datetime.now().isoformat(),
+            }
+                
+            # Only include shipped_at if it exists in the schema (it might not)
+            # Check if shipped_at exists, otherwise skip it
+            if order_data.get("shipped_at") or order_data.get("shipped_date"):
+                # Note: shipped_at might not be in the schema, so we'll skip it for now
+                # If you need shipped_at, add it to the schema first
+                pass
+            # Insert or update in Supabase
+            supabase.table("orders").upsert(supabase_order).execute()
+                
+            # Invalidate cache (with error handling)
+            try:
+                cache_key = generate_cache_key("order", order_id)
+                if hasattr(order_cache, 'delete'):
+                    order_cache.delete(cache_key)
+                error_cache_key = generate_cache_key("order_error", order_id)
+                if hasattr(order_cache, 'delete'):
+                    order_cache.delete(error_cache_key)
+            except Exception:
+                pass  # Cache invalidation is optional
+                
+            # Return True if Supabase is enabled (don't need to save to JSON)
+            return True
         
         # Fallback to JSON only if Supabase is not available
         global _MOCK_ORDERS
@@ -289,28 +279,13 @@ def delete_order(order_id: str) -> bool:
     """
     try:
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # Delete from Supabase (always try, even if order doesn't exist)
-                    try:
-                        supabase.table("orders").delete().eq("order_id", order_id).execute()
-                    except Exception as delete_error:
-                        # If order doesn't exist in Supabase, that's okay, continue
-                        print(f"Note: Order {order_id} may not exist in Supabase: {delete_error}")
-                    
-                    # Return True if Supabase is enabled (don't need to update JSON)
-                    return True
-        except Exception as e:
-            print(f"Warning: Could not delete order from Supabase: {e}. Falling back to JSON.")
+        from utils.supabase_client import SUPABASE_ENABLED
+        if SUPABASE_ENABLED:
+            from utils.supabase_client import supabase
+            supabase.table("orders").delete().eq("order_id", order_id).execute()
+                
+            # Return True if Supabase is enabled (don't need to update JSON)
+            return True
         
         # Fallback to JSON
         global _MOCK_ORDERS
@@ -410,41 +385,31 @@ def _lookup_order_unchecked(order_id: str) -> Dict[str, any]:
             return cached_result
         
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # Look up order in Supabase
-                    result = supabase.table("orders").select("*").eq("order_id", order_id).execute()
-                    if result.data and len(result.data) > 0:
-                        order = result.data[0]
-                        response = {
-                            "status": "success",
-                            "order": order
-                        }
-                        # Cache successful result
-                        order_cache.set(cache_key, response)
-                        return response
-                    else:
-                        # Order not found in Supabase
-                        result = {
-                            "status": "error",
-                            "error_message": f"Order {order_id} not found. Please check the order ID and try again.",
-                            "helpful_info": "Order IDs are typically 5-10 digits. You can find your order number in your confirmation email or account dashboard. If you're having trouble, please contact support with your email address or customer ID."
-                        }
-                        # Cache error result briefly (5 minutes) to avoid repeated lookups
-                        error_cache_key = generate_cache_key("order_error", order_id)
-                        order_cache.set(error_cache_key, result)
-                        return result
-        except Exception as e:
-            print(f"Warning: Could not lookup order from Supabase: {e}. Falling back to JSON.")
+        from utils.supabase_client import SUPABASE_ENABLED
+        if SUPABASE_ENABLED:
+            from utils.supabase_client import supabase
+            # Look up order in Supabase
+            result = supabase.table("orders").select("*").eq("order_id", order_id).execute()
+            if result.data and len(result.data) > 0:
+                order = result.data[0]
+                response = {
+                    "status": "success",
+                    "order": order
+                }
+                # Cache successful result
+                order_cache.set(cache_key, response)
+                return response
+            else:
+                # Order not found in Supabase
+                result = {
+                    "status": "error",
+                    "error_message": f"Order {order_id} not found. Please check the order ID and try again.",
+                    "helpful_info": "Order IDs are typically 5-10 digits. You can find your order number in your confirmation email or account dashboard. If you're having trouble, please contact support with your email address or customer ID."
+                }
+                # Cache error result briefly (5 minutes) to avoid repeated lookups
+                error_cache_key = generate_cache_key("order_error", order_id)
+                order_cache.set(error_cache_key, result)
+                return result
         
         # Fallback to JSON
         global _MOCK_ORDERS
@@ -495,19 +460,16 @@ def lookup_order(order_id: str) -> Dict[str, any]:
         Dictionary with status and order information, or an error if not found
     """
     result = _lookup_order_unchecked(order_id)
-    try:
-        from utils.request_context import get_request_context
-        current = get_request_context().get("customer_id")
-        owner = (result.get("order") or {}).get("customer_id")
-        if result.get("status") == "success" and current and owner and str(owner).lower() != current:
-            # Same answer as a missing order, so IDs of other customers can't be probed
-            return {
-                "status": "error",
-                "error_message": f"Order {order_id} not found",
-                "helpful_info": "Please check the order number in your confirmation email.",
-            }
-    except Exception:
-        pass
+    from utils.request_context import get_request_context
+    current = get_request_context().get("customer_id")
+    owner = (result.get("order") or {}).get("customer_id")
+    if result.get("status") == "success" and current and owner and str(owner).lower() != current:
+        # Same answer as a missing order, so IDs of other customers can't be probed
+        return {
+            "status": "error",
+            "error_message": f"Order {order_id} not found",
+            "helpful_info": "Please check the order number in your confirmation email.",
+        }
     return result
 
 def get_customer_orders(customer_id: Optional[str] = None, session_id: Optional[str] = None) -> Dict[str, any]:
@@ -541,22 +503,15 @@ def get_customer_orders(customer_id: Optional[str] = None, session_id: Optional[
             try:
                 from utils.supabase_client import SUPABASE_ENABLED
                 if SUPABASE_ENABLED:
-                    from supabase import create_client
-                    import os
-                    from dotenv import load_dotenv
-                    load_dotenv()
-                    supabase_url = os.getenv("SUPABASE_URL")
-                    supabase_key = os.getenv("SUPABASE_KEY")
-                    if supabase_url and supabase_key:
-                        supabase = create_client(supabase_url, supabase_key)
-                        # Get session to retrieve customer_id
-                        session_result = supabase.table("sessions").select("customer_id").eq("session_id", session_id).limit(1).execute()
-                        if session_result.data and len(session_result.data) > 0:
-                            customer_id = session_result.data[0].get("customer_id")
-                            if customer_id:
-                                print(f"[ORDER] Retrieved customer_id from session: {customer_id}")
-                                # Update context with found customer_id
-                                update_customer_id(session_id, customer_id)
+                    from utils.supabase_client import supabase
+                    # Get session to retrieve customer_id
+                    session_result = supabase.table("sessions").select("customer_id").eq("session_id", session_id).limit(1).execute()
+                    if session_result.data and len(session_result.data) > 0:
+                        customer_id = session_result.data[0].get("customer_id")
+                        if customer_id:
+                            print(f"[ORDER] Retrieved customer_id from session: {customer_id}")
+                            # Update context with found customer_id
+                            update_customer_id(session_id, customer_id)
             except Exception as e:
                 print(f"[ORDER] Could not get customer_id from session: {e}")
         
@@ -586,46 +541,36 @@ def get_customer_orders(customer_id: Optional[str] = None, session_id: Optional[
             }
         
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # Get orders from Supabase
-                    result = supabase.table("orders").select("*").eq("customer_id", customer_id).order("created_at", desc=True).execute()
-                    all_orders = result.data or []
-                    
-                    # Filter out test orders (orders with order_id starting with "TEST_")
-                    # Prioritize real orders (numeric IDs or meaningful names)
-                    real_orders = [
-                        order for order in all_orders
-                        if not str(order.get("order_id", "")).startswith("TEST_")
-                    ]
-                    
-                    # If we have real orders, use them; otherwise fall back to all orders
-                    customer_orders = real_orders if real_orders else all_orders
-                    
-                    if customer_orders:
-                        return {
-                            "status": "success",
-                            "orders": customer_orders,
-                            "count": len(customer_orders),
-                            "total_count": len(all_orders),  # Include total for reference
-                            "filtered_test_orders": len(all_orders) - len(real_orders) if real_orders else 0
-                        }
-                    else:
-                        return {
-                            "status": "error",
-                            "error_message": f"No orders found for customer {customer_id}"
-                        }
-        except Exception as e:
-            print(f"Warning: Could not get customer orders from Supabase: {e}. Falling back to JSON.")
+        from utils.supabase_client import SUPABASE_ENABLED
+        if SUPABASE_ENABLED:
+            from utils.supabase_client import supabase
+            # Get orders from Supabase
+            result = supabase.table("orders").select("*").eq("customer_id", customer_id).order("created_at", desc=True).execute()
+            all_orders = result.data or []
+                
+            # Filter out test orders (orders with order_id starting with "TEST_")
+            # Prioritize real orders (numeric IDs or meaningful names)
+            real_orders = [
+                order for order in all_orders
+                if not str(order.get("order_id", "")).startswith("TEST_")
+            ]
+                
+            # If we have real orders, use them; otherwise fall back to all orders
+            customer_orders = real_orders if real_orders else all_orders
+                
+            if customer_orders:
+                return {
+                    "status": "success",
+                    "orders": customer_orders,
+                    "count": len(customer_orders),
+                    "total_count": len(all_orders),  # Include total for reference
+                    "filtered_test_orders": len(all_orders) - len(real_orders) if real_orders else 0
+                }
+            else:
+                return {
+                    "status": "error",
+                    "error_message": f"No orders found for customer {customer_id}"
+                }
         
         # Fallback to JSON
         global _MOCK_ORDERS

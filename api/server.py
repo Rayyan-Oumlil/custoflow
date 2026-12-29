@@ -7,6 +7,7 @@ from typing import Optional
 import asyncio
 import os
 import secrets
+import time
 from fastapi.responses import JSONResponse
 from google.genai import types
 
@@ -24,6 +25,8 @@ from utils.multilingual import detect_language, get_greeting, get_error_message
 from memory.conversation_history import conversation_history
 from memory.session_metadata import session_metadata
 from utils.auto_improver import start_auto_improvements, run_improvements_now
+from utils import handoff, supabase_client
+from utils.workspace import current_workspace, set_workspace
 
 # Setup logging
 setup_logging()
@@ -61,6 +64,25 @@ async def require_access_key(request: Request, call_next):
         sent = request.headers.get("X-Access-Key", "")
         if not secrets.compare_digest(sent.encode(), settings.access_key.encode()):
             return JSONResponse({"detail": "Access key required"}, status_code=401)
+    return await call_next(request)
+
+
+_opened_workspaces: dict[str, float] = {}
+
+
+@app.middleware("http")
+async def use_visitor_workspace(request: Request, call_next):
+    """Every visitor works on a private copy of the demo data (see db/workspaces.sql)."""
+    if not supabase_client.SUPABASE_ENABLED or request.method == "OPTIONS" or request.url.path in ("/", "/health"):
+        return await call_next(request)
+    try:
+        workspace = set_workspace(request.headers.get("X-Visitor-Id", ""))
+    except ValueError:
+        return JSONResponse({"detail": "X-Visitor-Id must be a UUID"}, status_code=400)
+    # Hourly, so the database knows which copies are still in use
+    if time.time() - _opened_workspaces.get(workspace, 0) > 3600:
+        await asyncio.to_thread(supabase_client.open_workspace, workspace)
+        _opened_workspaces[workspace] = time.time()
     return await call_next(request)
 
 
@@ -190,8 +212,6 @@ async def chat(request: ChatRequest, http_request: Request):
     Validates input, applies rate limiting, sanitizes message,
     and gets agent response with timeout protection.
     """
-    import time
-    start_time = time.time()
     try:
         # Validate message
         is_valid, error_msg = validate_message(request.message)
@@ -209,19 +229,13 @@ async def chat(request: ChatRequest, http_request: Request):
             if not is_valid:
                 raise HTTPException(status_code=400, detail=f"Invalid customer_id: {error_msg}")
         
-        # Rate limiting
-        # Use user_id for rate limiting, fallback to IP
-        rate_limit_id = request.user_id
+        # The visitor ID comes from our own cookie; user_id is chosen by the browser
+        rate_limit_id = current_workspace() or request.user_id
         if rate_limit_id == "guest":
-            # For guests, use IP address
-            client_ip = http_request.client.host if http_request.client else "unknown"
-            rate_limit_id = f"ip_{client_ip}"
-        
+            rate_limit_id = f"ip_{http_request.client.host if http_request.client else 'unknown'}"
         is_allowed, rate_error = rate_limiter.is_allowed(rate_limit_id)
         if not is_allowed:
             raise HTTPException(status_code=429, detail=rate_error)
-        if not daily_limiter.is_allowed("everyone")[0]:
-            raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
         
         # Sanitize message
         sanitized_message = sanitize_message(request.message)
@@ -282,82 +296,34 @@ async def chat(request: ChatRequest, http_request: Request):
                 metrics=metrics.get_counts()
             )
         
-        # Check if there's an active ticket for this session
-        # Allow simple questions (FAQ, order lookup) even with active ticket
-        # Only block complex/escalation requests when ticket is active
-        has_active_ticket = False
-        active_ticket_id = None
-        try:
-            from tools.ticket_tool import get_all_tickets
-            all_tickets = get_all_tickets()
-            if isinstance(all_tickets, dict):
-                # Check if any ticket exists for this session that is not closed
-                for ticket in all_tickets.values():
-                    if ticket.get("session_id") == session_id:
-                        ticket_status = ticket.get("status", "").lower()
-                        if ticket_status not in ["closed", "resolved"]:
-                            has_active_ticket = True
-                            active_ticket_id = ticket.get("ticket_id")
-                            logger.info(f"Active ticket found for session {session_id}: {active_ticket_id}")
-                            break
-            elif isinstance(all_tickets, list):
-                # Check if any ticket exists for this session that is not closed
-                for ticket in all_tickets:
-                    if ticket.get("session_id") == session_id:
-                        ticket_status = ticket.get("status", "").lower()
-                        if ticket_status not in ["closed", "resolved"]:
-                            has_active_ticket = True
-                            active_ticket_id = ticket.get("ticket_id")
-                            logger.info(f"Active ticket found for session {session_id}: {active_ticket_id}")
-                            break
-        except Exception as e:
-            logger.warning(f"Could not check for active tickets: {e}")
-        
-        # Only block AI for complex/escalation requests if there's an active ticket
-        # Allow simple questions (FAQ, order lookup) even with active ticket
-        if has_active_ticket:
-            # Check if this is a simple question that can still be answered by AI
-            message_lower = sanitized_message.lower()
-            simple_question_keywords = [
-                "what", "where", "when", "how", "can i", "is", "are", "do you", "does",
-                "refund policy", "shipping", "delivery", "order status", "track", "my order",
-                "cancel order", "return policy", "faq", "help with", "information about"
-            ]
-            import re as _re
-            # Whole words/phrases only: plain substrings made "is" match "this", so nearly everything passed
-            is_simple_question = any(_re.search(rf"\b{_re.escape(k)}\b", message_lower) for k in simple_question_keywords if len(k) > 3 or " " in k) \
-                or _re.match(r"^(what|where|when|how|is|are|do|does|can)\b", message_lower) is not None
-            
-            # Block only if it's NOT a simple question (complex/escalation request)
-            if not is_simple_question:
-                logger.info(f"Active ticket exists for session {session_id}, blocking complex request (ticket phase)")
-                # Store user message but don't process with AI
-                conversation_history.add_message(
-                    user_id=request.user_id,
-                    session_id=session_id,
-                    role="user",
-                    content=sanitized_message
-                )
-                # Return a message indicating human agent is handling
-                return ChatResponse(
-                    response=f"Your message has been received. A human agent is handling your request (Ticket {active_ticket_id}) and will respond shortly. For simple questions about orders or policies, I can still help you.",
-                    session_id=session_id,
-                    agent_used="human_agent",
-                    response_time=0.1,
-                    metrics=metrics.get_counts()
-                )
-            else:
-                logger.info(f"Active ticket exists but allowing simple question: {sanitized_message[:50]}...")
-        
-        # Update message count in metadata
-        session_metadata.increment_message_count(session_id)
+        history = conversation_history.get_history(request.user_id, limit=200, session_id=session_id)
+        ticket = handoff.open_ticket(session_id)
+        waiting_for_person = handoff.person_took_over(history, ticket)
+        if not waiting_for_person and not daily_limiter.is_allowed("everyone")[0]:
+            raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
 
+        # Stored before the AI answers, so a reload or a failure never loses what the customer wrote
+        conversation_history.add_message(
+            user_id=request.user_id,
+            session_id=session_id,
+            role="user",
+            content=sanitized_message
+        )
         # Local sentiment/urgency triage for operators (no API call)
         try:
             from utils import sentiment_signals
             sentiment_signals.record(session_id, sanitized_message)
         except Exception as e:
-            logger.debug(f"Sentiment signal skipped: {e}")
+            logger.warning(f"Sentiment signal skipped: {e}")
+
+        if waiting_for_person:
+            return ChatResponse(
+                response="A person from the team has this conversation and will answer here.",
+                session_id=session_id,
+                agent_used="waiting_for_person",
+                response_time=0.0,
+                metrics=metrics.get_counts()
+            )
         
         # Increment metrics
         metrics.increment("messages_received")
@@ -430,19 +396,12 @@ async def chat(request: ChatRequest, http_request: Request):
             try:
                 from utils.supabase_client import SUPABASE_ENABLED
                 if SUPABASE_ENABLED:
-                    from supabase import create_client
-                    # os is already imported at the top of the file
-                    from dotenv import load_dotenv
-                    load_dotenv()
-                    supabase_url = os.getenv("SUPABASE_URL")
-                    supabase_key = os.getenv("SUPABASE_KEY")
-                    if supabase_url and supabase_key:
-                        supabase = create_client(supabase_url, supabase_key)
-                        # Always update customer_id in session in Supabase to ensure it's set
-                        # Normalize to lowercase for consistency
-                        normalized_customer_id = customer_id.lower() if customer_id else None
-                        supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
-                        logger.info(f"Ensured session customer_id is set to: {normalized_customer_id}")
+                    from utils.supabase_client import supabase
+                    # Always update customer_id in session in Supabase to ensure it's set
+                    # Normalize to lowercase for consistency
+                    normalized_customer_id = customer_id.lower() if customer_id else None
+                    supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
+                    logger.info(f"Ensured session customer_id is set to: {normalized_customer_id}")
                 else:
                     # Update in JSON metadata
                     session = session_metadata.get_session(session_id)
@@ -453,15 +412,8 @@ async def chat(request: ChatRequest, http_request: Request):
             except Exception as e:
                 logger.warning(f"Could not update customer_id in session: {e}")
         
-        claude_history = []
-        if settings.llm_provider == "claude":
-            claude_history = conversation_history.get_history(
-                request.user_id, limit=200, session_id=session_id
-            )
-
         try:
             # Get agent response with timeout protection
-            import time
             response_start_time = time.time()
             response_text = ""
             detected_agent = None  # Will be set by get_response() if an agent is detected
@@ -471,7 +423,7 @@ async def chat(request: ChatRequest, http_request: Request):
                 nonlocal response_text, detected_agent
                 if settings.llm_provider == "claude":
                     from agents.claude_agent import run_claude
-                    return await run_claude(message_text, claude_history)
+                    return await run_claude(message_text, history, handoff.ticket_note(ticket))
 
                 all_texts = []  # Collect all text responses
                 tool_results = []  # Collect tool results as fallback
@@ -796,69 +748,33 @@ async def chat(request: ChatRequest, http_request: Request):
             session_id=session_id
         )
         
-        # Store in conversation history (utilise Supabase si disponible)
-        conversation_history.add_message(
-            user_id=request.user_id,
-            session_id=session_id,
-            role="user",
-            content=sanitized_message
+        # QA & Compliance Check
+        from utils.qa_checker import get_qa_checker
+        qa_result = get_qa_checker().check_response(
+            response=response_text,
+            user_message=sanitized_message,
+            agent_used=agent_used
         )
-        # Prepare metadata with A/B testing variant
-        message_metadata = {
-            "response_time": response_time,
-            "agent": agent_used
-        }
-        if ab_variant:
-            message_metadata["ab_test_variant"] = ab_variant
-        
+        if qa_result.get("overall_status") != "pass":
+            logger.warning(
+                f"QA check for session {session_id}: {qa_result.get('overall_status')} "
+                f"(score: {qa_result.get('quality_score', 0):.2f}) {qa_result.get('quality_issues')}"
+            )
+
         conversation_history.add_message(
             user_id=request.user_id,
             session_id=session_id,
             role="assistant",
             content=response_text,
-            metadata=message_metadata
+            metadata={
+                "response_time": response_time,
+                "agent": agent_used,
+                "qa_score": qa_result.get("quality_score"),
+                "qa_status": qa_result.get("overall_status"),
+                "compliance_flags": qa_result.get("compliance_flags", []),
+                **({"ab_test_variant": ab_variant} if ab_variant else {}),
+            }
         )
-        
-        # QA & Compliance Check
-        qa_result = None
-        try:
-            from utils.qa_checker import get_qa_checker
-            qa_checker = get_qa_checker()
-            qa_result = qa_checker.check_response(
-                response=response_text,
-                user_message=sanitized_message,
-                agent_used=agent_used
-            )
-            
-            # Log quality issues if any
-            if qa_result.get("overall_status") != "pass":
-                logger.warning(
-                    f"QA check for session {session_id}: {qa_result.get('overall_status')} "
-                    f"(score: {qa_result.get('quality_score', 0):.2f})"
-                )
-                if qa_result.get("quality_issues"):
-                    logger.warning(f"Quality issues: {qa_result.get('quality_issues')}")
-            
-            # Store QA result in message metadata for analytics
-            try:
-                from utils.supabase_client import SUPABASE_ENABLED, supabase
-                if SUPABASE_ENABLED:
-                    # Update last message with QA metadata
-                    supabase.table("messages").update({
-                        "metadata": {
-                            "response_time": response_time,
-                            "agent": agent_used,
-                            "qa_score": qa_result.get("quality_score"),
-                            "qa_status": qa_result.get("overall_status"),
-                            "compliance_flags": qa_result.get("compliance_flags", [])
-                        }
-                    }).eq("session_id", session_id).order("timestamp", desc=True).limit(1).execute()
-            except Exception as e:
-                logger.debug(f"Could not store QA metadata: {e}")
-                
-        except Exception as e:
-            logger.warning(f"Could not run QA check: {e}")
-            qa_result = None
         
         # A/B Testing - Record metrics if test is active (ab_variant already set above)
         if ab_variant:
@@ -887,9 +803,9 @@ async def chat(request: ChatRequest, http_request: Request):
             agent_used=agent_used,
             response_time=response_time,
             metrics=metrics.get_counts(),
-            quality_score=qa_result.get("quality_score") if qa_result else None,
-            quality_status=qa_result.get("overall_status") if qa_result else None,
-            compliance_flags=qa_result.get("compliance_flags") if qa_result else None,
+            quality_score=qa_result.get("quality_score"),
+            quality_status=qa_result.get("overall_status"),
+            compliance_flags=qa_result.get("compliance_flags"),
             ab_test_variant=ab_variant
         )
     
@@ -1066,17 +982,10 @@ async def get_analytics():
         from utils.supabase_client import SUPABASE_ENABLED, get_user_sessions
         if SUPABASE_ENABLED:
             # Get all sessions from Supabase and count those with messages
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                # Get all sessions with message_count > 0 AND is_active = True (exclude closed sessions)
-                result = supabase.table("sessions").select("session_id, message_count, is_active").gt("message_count", 0).eq("is_active", True).execute()
-                active_sessions = len(result.data) if result.data else 0
+            from utils.supabase_client import supabase
+            # Get all sessions with message_count > 0 AND is_active = True (exclude closed sessions)
+            result = supabase.table("sessions").select("session_id, message_count, is_active").gt("message_count", 0).eq("is_active", True).execute()
+            active_sessions = len(result.data) if result.data else 0
         else:
             # Fallback to session_metadata
             from memory.session_metadata import session_metadata
@@ -1093,17 +1002,10 @@ async def get_analytics():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                # Count all messages
-                result = supabase.table("messages").select("id", count="exact").limit(1).execute()
-                total_messages = result.count if hasattr(result, 'count') and result.count is not None else 0
+            from utils.supabase_client import supabase
+            # Count all messages
+            result = supabase.table("messages").select("id", count="exact").limit(1).execute()
+            total_messages = result.count if hasattr(result, 'count') and result.count is not None else 0
         else:
             # Count from JSON
             from memory.conversation_history import conversation_history
@@ -1144,35 +1046,28 @@ async def get_analytics():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                # Count closed sessions
-                closed_result = supabase.table("sessions").select("session_id").eq("is_active", False).execute()
-                closed_sessions = len(closed_result.data) if closed_result.data else 0
+            from utils.supabase_client import supabase
+            # Count closed sessions
+            closed_result = supabase.table("sessions").select("session_id").eq("is_active", False).execute()
+            closed_sessions = len(closed_result.data) if closed_result.data else 0
                 
-                # Count open and resolved tickets
-                open_result = supabase.table("tickets").select("ticket_id").in_("status", ["open", "in_progress"]).execute()
-                open_tickets = len(open_result.data) if open_result.data else 0
+            # Count open and resolved tickets
+            open_result = supabase.table("tickets").select("ticket_id").in_("status", ["open", "in_progress"]).execute()
+            open_tickets = len(open_result.data) if open_result.data else 0
                 
-                resolved_result = supabase.table("tickets").select("ticket_id").eq("status", "resolved").execute()
-                resolved_tickets = len(resolved_result.data) if resolved_result.data else 0
+            resolved_result = supabase.table("tickets").select("ticket_id").eq("status", "resolved").execute()
+            resolved_tickets = len(resolved_result.data) if resolved_result.data else 0
                 
-                # Calculate average response time from messages metadata
-                messages_result = supabase.table("messages").select("metadata").eq("role", "assistant").limit(100).execute()
-                response_times = []
-                if messages_result.data:
-                    for msg in messages_result.data:
-                        metadata = msg.get("metadata", {})
-                        if metadata and metadata.get("response_time"):
-                            response_times.append(float(metadata["response_time"]))
-                if response_times:
-                    avg_response_time = sum(response_times) / len(response_times)
+            # Calculate average response time from messages metadata
+            messages_result = supabase.table("messages").select("metadata").eq("role", "assistant").limit(100).execute()
+            response_times = []
+            if messages_result.data:
+                for msg in messages_result.data:
+                    metadata = msg.get("metadata", {})
+                    if metadata and metadata.get("response_time"):
+                        response_times.append(float(metadata["response_time"]))
+            if response_times:
+                avg_response_time = sum(response_times) / len(response_times)
     except Exception as e:
         logger.warning(f"Error getting additional analytics: {e}")
     
@@ -1206,47 +1101,39 @@ async def get_daily_analytics():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
+            from utils.supabase_client import supabase
                 
-                # Get last 7 days
-                today = datetime.now().date()
-                days_data = []
-                day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            # Get last 7 days
+            today = datetime.now().date()
+            days_data = []
+            day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
                 
-                for i in range(6, -1, -1):  # Last 7 days
-                    target_date = today - timedelta(days=i)
-                    day_name = day_names[target_date.weekday()]
+            for i in range(6, -1, -1):  # Last 7 days
+                target_date = today - timedelta(days=i)
+                day_name = day_names[target_date.weekday()]
                     
-                    # Count messages for this day
-                    start_of_day = datetime.combine(target_date, datetime.min.time())
-                    end_of_day = datetime.combine(target_date, datetime.max.time())
+                # Count messages for this day
+                start_of_day = datetime.combine(target_date, datetime.min.time())
+                end_of_day = datetime.combine(target_date, datetime.max.time())
                     
-                    # Use 'timestamp' column for messages table (not 'created_at')
-                    result = supabase.table("messages").select("id", count="exact").gte("timestamp", start_of_day.isoformat()).lte("timestamp", end_of_day.isoformat()).limit(1).execute()
-                    message_count = result.count if hasattr(result, 'count') and result.count is not None else 0
-                    interactions = message_count // 2  # Each interaction = user + assistant
+                # Use 'timestamp' column for messages table (not 'created_at')
+                result = supabase.table("messages").select("id", count="exact").gte("timestamp", start_of_day.isoformat()).lte("timestamp", end_of_day.isoformat()).limit(1).execute()
+                message_count = result.count if hasattr(result, 'count') and result.count is not None else 0
+                interactions = message_count // 2  # Each interaction = user + assistant
                     
-                    # Get average satisfaction for this day
-                    # Note: feedback table uses 'created_at'
-                    feedback_result = supabase.table("feedback").select("rating").gte("created_at", start_of_day.isoformat()).lte("created_at", end_of_day.isoformat()).execute()
-                    ratings = [f.get("rating") for f in feedback_result.data if f.get("rating") is not None]
-                    avg_satisfaction = sum(ratings) / len(ratings) if ratings else 0.0
+                # Get average satisfaction for this day
+                # Note: feedback table uses 'created_at'
+                feedback_result = supabase.table("feedback").select("rating").gte("created_at", start_of_day.isoformat()).lte("created_at", end_of_day.isoformat()).execute()
+                ratings = [f.get("rating") for f in feedback_result.data if f.get("rating") is not None]
+                avg_satisfaction = sum(ratings) / len(ratings) if ratings else 0.0
                     
-                    days_data.append({
-                        "day": day_name,
-                        "interactions": interactions,
-                        "satisfaction": round(avg_satisfaction, 1)
-                    })
+                days_data.append({
+                    "day": day_name,
+                    "interactions": interactions,
+                    "satisfaction": round(avg_satisfaction, 1)
+                })
                 
-                return days_data
+            return days_data
     except Exception as e:
         logger.warning(f"Error getting daily analytics: {e}")
     
@@ -1447,19 +1334,14 @@ async def submit_feedback(request: FeedbackRequest):
                 # Update feedback in database with extracted reason/category if they were missing
                 if (not request.reason and reason) or (not request.category and category):
                     try:
-                        from supabase import create_client
-                        import os
-                        supabase_url = os.getenv("SUPABASE_URL")
-                        supabase_key = os.getenv("SUPABASE_KEY")
-                        if supabase_url and supabase_key:
-                            supabase = create_client(supabase_url, supabase_key)
-                            update_data = {}
-                            if not request.reason and reason:
-                                update_data["reason"] = reason
-                            if not request.category and category:
-                                update_data["category"] = category
-                            if update_data:
-                                supabase.table("feedback").update(update_data).eq("feedback_id", result.get("feedback_id")).execute()
+                        from utils.supabase_client import supabase
+                        update_data = {}
+                        if not request.reason and reason:
+                            update_data["reason"] = reason
+                        if not request.category and category:
+                            update_data["category"] = category
+                        if update_data:
+                            supabase.table("feedback").update(update_data).eq("feedback_id", result.get("feedback_id")).execute()
                     except Exception as e:
                         logger.warning(f"Failed to update feedback with extracted fields: {e}")
                 
@@ -1582,18 +1464,11 @@ async def get_all_active_sessions():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                result = supabase.table("sessions").select("*").eq("is_active", True).order("updated_at", desc=True).execute()
-                sessions = result.data or []
-                logger.info(f"Retrieved {len(sessions)} active sessions from Supabase")
-                return _with_signals(sessions)
+            from utils.supabase_client import supabase
+            result = supabase.table("sessions").select("*").eq("is_active", True).order("updated_at", desc=True).execute()
+            sessions = result.data or []
+            logger.info(f"Retrieved {len(sessions)} active sessions from Supabase")
+            return _with_signals(sessions)
         
         # Fallback to in-memory metadata
         all_sessions = dict(session_metadata._metadata)
@@ -1729,18 +1604,11 @@ async def create_session(request: CreateSessionRequest):
         try:
             from utils.supabase_client import SUPABASE_ENABLED
             if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # Ensure customer_id is set in Supabase (normalized to lowercase)
-                    normalized_customer_id = request.customer_id.lower() if request.customer_id else None
-                    result = supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
-                    logger.info(f"Updated session customer_id in Supabase: {normalized_customer_id}")
+                from utils.supabase_client import supabase
+                # Ensure customer_id is set in Supabase (normalized to lowercase)
+                normalized_customer_id = request.customer_id.lower() if request.customer_id else None
+                result = supabase.table("sessions").update({"customer_id": normalized_customer_id}).eq("session_id", session_id).execute()
+                logger.info(f"Updated session customer_id in Supabase: {normalized_customer_id}")
         except Exception as e:
             logger.warning(f"Could not update customer_id in Supabase session: {e}")
     
@@ -1806,25 +1674,7 @@ async def delete_session(session_id: str):
 @app.get("/orders", dependencies=[Depends(require_admin)])
 async def get_orders():
     """Get all orders from the system."""
-    # Try Supabase first
-    try:
-        from utils.supabase_client import SUPABASE_ENABLED, get_orders as supabase_get_orders
-        if SUPABASE_ENABLED:
-            orders_list = supabase_get_orders()
-            return {
-                "orders": orders_list,
-                "count": len(orders_list),
-                "statuses": {
-                    status: sum(1 for o in orders_list if o.get("status") == status)
-                    for status in ["processing", "shipped", "delivering", "delivery_soon", "delivered", "cancelled"]
-                }
-            }
-    except Exception as e:
-        logger.warning(f"Error fetching orders from Supabase: {e}")
-    
-    # Fallback to JSON
-    from tools.order_tool import _MOCK_ORDERS
-    orders_list = list(_MOCK_ORDERS.values())
+    orders_list = supabase_client.get_orders()
     return {
         "orders": orders_list,
         "count": len(orders_list),
@@ -1939,24 +1789,17 @@ async def get_customers():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                # Get unique customer_ids from orders
-                result = supabase.table("orders").select("customer_id").execute()
-                customer_ids = list(set([o.get("customer_id") for o in (result.data or []) if o.get("customer_id")]))
-                # Also get from sessions
-                session_result = supabase.table("sessions").select("customer_id").execute()
-                session_customer_ids = list(set([s.get("customer_id") for s in (session_result.data or []) if s.get("customer_id")]))
-                # Combine and deduplicate
-                all_customer_ids = list(set(customer_ids + session_customer_ids))
-                customers = [{"customer_id": cid, "name": f"Customer {cid}"} for cid in sorted(all_customer_ids)]
-                return {"customers": customers}
+            from utils.supabase_client import supabase
+            # Get unique customer_ids from orders
+            result = supabase.table("orders").select("customer_id").execute()
+            customer_ids = list(set([o.get("customer_id") for o in (result.data or []) if o.get("customer_id")]))
+            # Also get from sessions
+            session_result = supabase.table("sessions").select("customer_id").execute()
+            session_customer_ids = list(set([s.get("customer_id") for s in (session_result.data or []) if s.get("customer_id")]))
+            # Combine and deduplicate
+            all_customer_ids = list(set(customer_ids + session_customer_ids))
+            customers = [{"customer_id": cid, "name": f"Customer {cid}"} for cid in sorted(all_customer_ids)]
+            return {"customers": customers}
         
         # Fallback: extract from orders JSON
         from tools.order_tool import _MOCK_ORDERS
@@ -2023,17 +1866,10 @@ def generate_order_id() -> str:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
             try:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    result = supabase.table("orders").select("order_id").execute()
-                    supabase_ids = [o.get("order_id") for o in (result.data or []) if o.get("order_id")]
-                    existing_ids.update(supabase_ids)
+                from utils.supabase_client import supabase
+                result = supabase.table("orders").select("order_id").execute()
+                supabase_ids = [o.get("order_id") for o in (result.data or []) if o.get("order_id")]
+                existing_ids.update(supabase_ids)
             except:
                 pass
         
@@ -2089,17 +1925,10 @@ async def create_order(order_data: dict):
     from utils.supabase_client import SUPABASE_ENABLED
     if SUPABASE_ENABLED:
         try:
-            from supabase import create_client
-            import os
-            from dotenv import load_dotenv
-            load_dotenv()
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                existing = supabase.table("orders").select("order_id").eq("order_id", order_id).execute()
-                if existing.data and len(existing.data) > 0:
-                    raise HTTPException(status_code=409, detail=f"Order {order_id} already exists in Supabase")
+            from utils.supabase_client import supabase
+            existing = supabase.table("orders").select("order_id").eq("order_id", order_id).execute()
+            if existing.data and len(existing.data) > 0:
+                raise HTTPException(status_code=409, detail=f"Order {order_id} already exists in Supabase")
         except HTTPException:
             raise
         except Exception as e:
@@ -2706,14 +2535,9 @@ async def get_refunds():
     try:
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
-            import os
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
-                result = supabase.table("refunds").select("*").order("created_at", desc=True).execute()
-                return result.data or []
+            from utils.supabase_client import supabase
+            result = supabase.table("refunds").select("*").order("created_at", desc=True).execute()
+            return result.data or []
         
         # Fallback: return empty list if Supabase not enabled
         return []
@@ -2742,35 +2566,30 @@ async def update_refund_status(refund_id: str, request: dict):
         
         from utils.supabase_client import SUPABASE_ENABLED
         if SUPABASE_ENABLED:
-            from supabase import create_client
+            from utils.supabase_client import supabase
             from datetime import datetime
-            import os
-            supabase_url = os.getenv("SUPABASE_URL")
-            supabase_key = os.getenv("SUPABASE_KEY")
-            if supabase_url and supabase_key:
-                supabase = create_client(supabase_url, supabase_key)
                 
-                # Update refund status
-                update_data = {
-                    "status": new_status,
-                    "updated_at": datetime.now().isoformat()
-                }
+            # Update refund status
+            update_data = {
+                "status": new_status,
+                "updated_at": datetime.now().isoformat()
+            }
                 
-                # If status is processed, set processed_at
-                if new_status == "processed":
-                    update_data["processed_at"] = datetime.now().isoformat()
+            # If status is processed, set processed_at
+            if new_status == "processed":
+                update_data["processed_at"] = datetime.now().isoformat()
                 
-                result = supabase.table("refunds").update(update_data).eq("refund_id", refund_id).execute()
+            result = supabase.table("refunds").update(update_data).eq("refund_id", refund_id).execute()
                 
-                if not result.data:
-                    raise HTTPException(status_code=404, detail=f"Refund {refund_id} not found")
+            if not result.data:
+                raise HTTPException(status_code=404, detail=f"Refund {refund_id} not found")
                 
-                return {
-                    "status": "success",
-                    "refund_id": refund_id,
-                    "new_status": new_status,
-                    "message": f"Refund status updated to {new_status}"
-                }
+            return {
+                "status": "success",
+                "refund_id": refund_id,
+                "new_status": new_status,
+                "message": f"Refund status updated to {new_status}"
+            }
         
         raise HTTPException(status_code=500, detail="Supabase not enabled")
     except HTTPException:

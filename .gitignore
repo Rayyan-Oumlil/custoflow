@@ -80,3 +80,4 @@ build/
 # Local ADK session database
 data/*.db
 data/session_signals.json
+data/seed.sql

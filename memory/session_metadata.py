@@ -82,14 +82,11 @@ class SessionMetadata:
             Session metadata dictionary
         """
         # Essayer Supabase d'abord
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED, create_session as supabase_create_session
-            if SUPABASE_ENABLED:
-                result = supabase_create_session(session_id, user_id, name, customer_id)
-                if result:
-                    return result
-        except Exception:
-            pass # Fallback vers JSON
+        from utils.supabase_client import SUPABASE_ENABLED, create_session as supabase_create_session
+        if SUPABASE_ENABLED:
+            result = supabase_create_session(session_id, user_id, name, customer_id)
+            if result:
+                return result
 
         # Fallback vers JSON
         with self._lock:
@@ -116,6 +113,20 @@ class SessionMetadata:
 
             return self._metadata[session_id].copy()
 
+    def close_session(self, session_id: str) -> bool:
+        return self._set_active(session_id, False)
+
+    def reopen_session(self, session_id: str) -> bool:
+        return self._set_active(session_id, True)
+
+    def _set_active(self, session_id: str, active: bool) -> bool:
+        with self._lock:
+            if session_id not in self._metadata:
+                return False
+            self._metadata[session_id]["is_active"] = active
+            self._save_sessions()
+            return True
+
     def rename_session(self, session_id: str, new_name: str) -> bool:
         """
         Rename a session.
@@ -128,14 +139,11 @@ class SessionMetadata:
             True if renamed, False if session not found
         """
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED, rename_session as supabase_rename_session
-            if SUPABASE_ENABLED:
-                success = supabase_rename_session(session_id, new_name)
-                if success:
-                    return True
-        except Exception:
-            pass # Fallback to JSON
+        from utils.supabase_client import SUPABASE_ENABLED, rename_session as supabase_rename_session
+        if SUPABASE_ENABLED:
+            success = supabase_rename_session(session_id, new_name)
+            if success:
+                return True
 
         # Fallback to JSON
         with self._lock:
@@ -173,14 +181,11 @@ class SessionMetadata:
             List of session metadata dictionaries
         """
         # Essayer Supabase d'abord
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED, get_user_sessions as supabase_get_user_sessions
-            if SUPABASE_ENABLED:
-                result = supabase_get_user_sessions(user_id, customer_id)
-                if result is not None: # Check for None, not just truthy (empty list is valid)
-                    return result
-        except Exception:
-            pass # Fallback vers JSON
+        from utils.supabase_client import SUPABASE_ENABLED, get_user_sessions as supabase_get_user_sessions
+        if SUPABASE_ENABLED:
+            result = supabase_get_user_sessions(user_id, customer_id)
+            if result is not None: # Check for None, not just truthy (empty list is valid)
+                return result
 
         # Fallback vers JSON
         with self._lock:
@@ -207,13 +212,10 @@ class SessionMetadata:
     def increment_message_count(self, session_id: str) -> None:
         """Increment message count for a session."""
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED, increment_message_count as supabase_increment_message_count
-            if SUPABASE_ENABLED:
-                supabase_increment_message_count(session_id)
-                return
-        except Exception:
-            pass # Fallback to JSON
+        from utils.supabase_client import SUPABASE_ENABLED, increment_message_count as supabase_increment_message_count
+        if SUPABASE_ENABLED:
+            supabase_increment_message_count(session_id)
+            return
 
         # Fallback to JSON
         with self._lock:
@@ -236,100 +238,90 @@ class SessionMetadata:
             True if deleted, False if not found
         """
         # Try Supabase first
-        try:
-            from utils.supabase_client import SUPABASE_ENABLED
-            if SUPABASE_ENABLED:
-                from supabase import create_client
-                import os
-                from dotenv import load_dotenv
-                load_dotenv()
-                supabase_url = os.getenv("SUPABASE_URL")
-                supabase_key = os.getenv("SUPABASE_KEY")
-                if supabase_url and supabase_key:
-                    supabase = create_client(supabase_url, supabase_key)
-                    # IMPORTANT: We do NOT delete tickets when deleting a session!
-                    # Tickets are important business entities that must persist even if the session is deleted.
-                    # Tickets are linked to session_id but should remain accessible for support history.
+        from utils.supabase_client import SUPABASE_ENABLED
+        if SUPABASE_ENABLED:
+            from utils.supabase_client import supabase
+            # IMPORTANT: We do NOT delete tickets when deleting a session!
+            # Tickets are important business entities that must persist even if the session is deleted.
+            # Tickets are linked to session_id but should remain accessible for support history.
 
-                    # Delete in correct order to respect foreign key constraints:
-                    # 1. Delete analytics_interactions first
-                    try:
-                        supabase.table("analytics_interactions").delete().eq("session_id", session_id).execute()
-                    except Exception as e:
-                        print(f"Warning: Could not delete analytics_interactions: {e}")
+            # Delete in correct order to respect foreign key constraints:
+            # 1. Delete analytics_interactions first
+            try:
+                supabase.table("analytics_interactions").delete().eq("session_id", session_id).execute()
+            except Exception as e:
+                print(f"Warning: Could not delete analytics_interactions: {e}")
 
-                    # 2. Delete messages
-                    try:
-                        supabase.table("messages").delete().eq("session_id", session_id).execute()
-                    except Exception as e:
-                        print(f"Warning: Could not delete messages: {e}")
+            # 2. Delete messages
+            try:
+                supabase.table("messages").delete().eq("session_id", session_id).execute()
+            except Exception as e:
+                print(f"Warning: Could not delete messages: {e}")
 
-                    # 3. Delete conversation_summaries if they reference session_id
-                    try:
-                        supabase.table("conversation_summaries").delete().eq("session_id", session_id).execute()
-                    except Exception as e:
-                        print(f"Warning: Could not delete conversation_summaries: {e}")
+            # 3. Delete conversation_summaries if they reference session_id
+            try:
+                supabase.table("conversation_summaries").delete().eq("session_id", session_id).execute()
+            except Exception as e:
+                print(f"Warning: Could not delete conversation_summaries: {e}")
 
-                    # 4. Delete feedback linked to session (but keep auto_learning entries - they're important)
-                    try:
-                        supabase.table("feedback").delete().eq("session_id", session_id).execute()
-                    except Exception as e:
-                        print(f"Warning: Could not delete feedback: {e}")
+            # 4. Delete feedback linked to session (but keep auto_learning entries - they're important)
+            try:
+                supabase.table("feedback").delete().eq("session_id", session_id).execute()
+            except Exception as e:
+                print(f"Warning: Could not delete feedback: {e}")
 
-                    # 5. Close all tickets associated with this session (but don't delete them)
-                    # Tickets are important business entities that must persist for support history
-                    try:
-                        from utils.supabase_client import get_tickets, update_ticket_status
-                        tickets = get_tickets(session_id=session_id)
-                        closed_count = 0
-                        if not tickets:
-                            print(f" No tickets found for session {session_id}")
-                        else:
-                            print(f" Found {len(tickets)} ticket(s) for session {session_id}")
-                            for ticket in tickets:
-                                ticket_id = ticket.get("ticket_id")
-                                current_status = ticket.get("status", "").lower() if ticket.get("status") else ""
-                                print(f" Ticket {ticket_id} current status: {current_status}")
-                                # Only close if not already closed
-                                if current_status not in ["closed", "resolved"]:
-                                    try:
-                                        success = update_ticket_status(ticket_id, "closed")
-                                        if success:
-                                            closed_count += 1
-                                            print(f" Closed ticket {ticket_id} associated with session {session_id}")
-                                        else:
-                                            print(f" Failed to close ticket {ticket_id} (update_ticket_status returned False)")
-                                    except Exception as ticket_error:
-                                        print(f" Warning: Could not close ticket {ticket_id}: {ticket_error}")
-                                        import traceback
-                                        traceback.print_exc()
+            # 5. Close all tickets associated with this session (but don't delete them)
+            # Tickets are important business entities that must persist for support history
+            try:
+                from utils.supabase_client import get_tickets, update_ticket_status
+                tickets = get_tickets(session_id=session_id)
+                closed_count = 0
+                if not tickets:
+                    print(f" No tickets found for session {session_id}")
+                else:
+                    print(f" Found {len(tickets)} ticket(s) for session {session_id}")
+                    for ticket in tickets:
+                        ticket_id = ticket.get("ticket_id")
+                        current_status = ticket.get("status", "").lower() if ticket.get("status") else ""
+                        print(f" Ticket {ticket_id} current status: {current_status}")
+                        # Only close if not already closed
+                        if current_status not in ["closed", "resolved"]:
+                            try:
+                                success = update_ticket_status(ticket_id, "closed")
+                                if success:
+                                    closed_count += 1
+                                    print(f" Closed ticket {ticket_id} associated with session {session_id}")
                                 else:
-                                    print(f" Ticket {ticket_id} already closed/resolved, skipping")
-                            if closed_count > 0:
-                                print(f" Closed {closed_count} ticket(s) associated with session {session_id}")
-                            else:
-                                print(f" No tickets needed to be closed for session {session_id}")
-                    except Exception as e:
-                        print(f" Warning: Could not close tickets for session {session_id}: {e}")
-                        import traceback
-                        traceback.print_exc()
-
-                    # 6. Finally delete session
-                    # NOTE: Tickets are NOT deleted - they are closed but persist for support history
-                    # First check if session exists
-                    check_result = supabase.table("sessions").select("session_id").eq("session_id", session_id).limit(1).execute()
-                    if check_result.data and len(check_result.data) > 0:
-                        # Session exists, delete it
-                        result = supabase.table("sessions").delete().eq("session_id", session_id).execute()
-                        print(f" Session {session_id} deleted from Supabase. Associated tickets were closed but preserved.")
-                        return True
+                                    print(f" Failed to close ticket {ticket_id} (update_ticket_status returned False)")
+                            except Exception as ticket_error:
+                                print(f" Warning: Could not close ticket {ticket_id}: {ticket_error}")
+                                import traceback
+                                traceback.print_exc()
+                        else:
+                            print(f" Ticket {ticket_id} already closed/resolved, skipping")
+                    if closed_count > 0:
+                        print(f" Closed {closed_count} ticket(s) associated with session {session_id}")
                     else:
-                        # Session doesn't exist in Supabase, but we still cleaned up related data
-                        # This is idempotent - return True even if session was already deleted
-                        print(f" Session {session_id} not found in Supabase (may have been already deleted). Related data cleaned up.")
-                        return True
-        except Exception as e:
-            print(f"Error deleting session from Supabase: {e}")
+                        print(f" No tickets needed to be closed for session {session_id}")
+            except Exception as e:
+                print(f" Warning: Could not close tickets for session {session_id}: {e}")
+                import traceback
+                traceback.print_exc()
+
+            # 6. Finally delete session
+            # NOTE: Tickets are NOT deleted - they are closed but persist for support history
+            # First check if session exists
+            check_result = supabase.table("sessions").select("session_id").eq("session_id", session_id).limit(1).execute()
+            if check_result.data and len(check_result.data) > 0:
+                # Session exists, delete it
+                result = supabase.table("sessions").delete().eq("session_id", session_id).execute()
+                print(f" Session {session_id} deleted from Supabase. Associated tickets were closed but preserved.")
+                return True
+            else:
+                # Session doesn't exist in Supabase, but we still cleaned up related data
+                # This is idempotent - return True even if session was already deleted
+                print(f" Session {session_id} not found in Supabase (may have been already deleted). Related data cleaned up.")
+                return True
 
         # Fallback to JSON
         # Before deleting session:

@@ -9,6 +9,8 @@ from datetime import datetime, timedelta
 import hashlib
 import threading
 
+from utils.workspace import current_workspace
+
 
 class TTLCache:
     """
@@ -89,8 +91,8 @@ def generate_cache_key(prefix: str, *args) -> str:
     Returns:
         Cache key string
     """
-    # Create hash of arguments
-    key_string = f"{prefix}:{':'.join(str(arg) for arg in args)}"
+    # One visitor's cached order must never answer another visitor
+    key_string = f"{current_workspace()}:{prefix}:{':'.join(str(arg) for arg in args)}"
     return hashlib.md5(key_string.encode()).hexdigest()
 
 
