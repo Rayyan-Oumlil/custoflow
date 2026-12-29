@@ -329,3 +329,16 @@ def test_delete_order_preserves_other_orders():
     # Cleanup
     delete_order(order_id2)
 
+
+
+def test_get_order_reads_from_the_database_lookup():
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from api.server import app
+
+    found = {"status": "success", "order": {"order_id": "48213", "status": "delivering"}}
+    with patch("tools.order_tool._lookup_order_unchecked", return_value=found):
+        response = TestClient(app).get("/orders/48213")
+
+    assert response.status_code == 200
+    assert response.json()["order"]["status"] == "delivering"

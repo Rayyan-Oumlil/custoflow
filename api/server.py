@@ -1832,11 +1832,11 @@ async def get_orders():
 @app.get("/orders/{order_id}")
 async def get_order(order_id: str):
     """Get a specific order by ID."""
-    from tools.order_tool import _MOCK_ORDERS
-    order = _MOCK_ORDERS.get(order_id)
-    if not order:
+    from tools.order_tool import _lookup_order_unchecked
+    result = _lookup_order_unchecked(order_id)
+    if result.get("status") != "success":
         raise HTTPException(status_code=404, detail=f"Order {order_id} not found")
-    return {"order": order}
+    return {"order": result["order"]}
 
 
 @app.put("/orders/{order_id}", dependencies=[Depends(require_admin)])
