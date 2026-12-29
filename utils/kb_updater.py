@@ -27,7 +27,7 @@ class KBUpdater:
     
     def __init__(self, kb_file: Optional[Path] = None):
         if kb_file is None:
-            kb_file = Path(__file__).parent.parent / "data" / "faq_knowledge_base.json"
+            kb_file = Path(__file__).parent.parent / "knowledge" / "faq.json"
         self.kb_file = kb_file
     
     def get_pending_updates(self) -> List[Dict]:

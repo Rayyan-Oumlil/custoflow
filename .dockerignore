@@ -10,9 +10,7 @@ ENV/
 .venv
 
 # Data files (should be in Supabase)
-# Exclude all JSON files in data/ except faq_knowledge_base.json
 data/*.json
-!data/faq_knowledge_base.json
 data/kb_versions/
 
 # Environment
@@ -51,7 +49,6 @@ node_modules/
 !tsconfig.json
 !tailwind.config.js
 !next.config.js
-!data/faq_knowledge_base.json
 credentials.json
 *-credentials.json
 gen-lang-client-*.json

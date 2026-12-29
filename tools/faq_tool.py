@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
-FAQ_FILE = Path(__file__).parent.parent / "data" / "faq_knowledge_base.json"
+FAQ_FILE = Path(__file__).parent.parent / "knowledge" / "faq.json"  # not in data/, which is a volume on the server and would keep an old copy
 
 
 def _load_faq_data() -> List[Dict]:

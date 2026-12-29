@@ -2446,7 +2446,7 @@ async def apply_single_kb_update(
         # Load current KB
         import json
         from pathlib import Path
-        kb_file = Path(__file__).parent.parent / "data" / "faq_knowledge_base.json"
+        kb_file = Path(__file__).parent.parent / "knowledge" / "faq.json"
         
         if not kb_file.exists():
             raise HTTPException(status_code=500, detail="FAQ knowledge base file not found")

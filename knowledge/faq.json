@@ -56,7 +56,7 @@
     },
     {
       "question": "What if my item is damaged?",
-      "answer": "If you receive a damaged item, please contact customer service immediately with a description of the damage. We'll send a replacement or issue a full refund at no cost to you. We'll also cover return shipping for damaged items.",
+      "answer": "If you receive a damaged item, please contact customer service immediately with a photo or a description of the damage. We'll send a replacement or issue a full refund at no cost to you. We'll also cover return shipping for damaged items.",
       "category": "support",
       "keywords": ["damaged", "broken", "defective", "wrong item", "damaged product"]
     },
@@ -170,7 +170,7 @@
     },
     {
       "question": "What if I receive the wrong item?",
-      "answer": "If you receive the wrong item, please contact customer service immediately with your order number and what you received. We'll send you the correct item at no charge and provide a prepaid return label for the incorrect item. We apologize for any inconvenience.",
+      "answer": "If you receive the wrong item, please contact customer service immediately with your order number and a photo or a description of what you received. We'll send you the correct item at no charge and provide a prepaid return label for the incorrect item. We apologize for any inconvenience.",
       "category": "support",
       "keywords": ["wrong item", "incorrect item", "wrong product", "mistake"]
     },
