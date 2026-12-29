@@ -134,10 +134,17 @@ class TestConversationSummarizer:
             "TICKET-123"
         )
         
-        assert "Customer Issue" in prompt
-        assert "Attempted Solutions" in prompt
+        assert "Test conversation" in prompt
         assert "TICKET-123" in prompt
         assert "1 paragraph" in prompt
+
+    def test_summary_prompt_asks_for_text_staff_can_read(self):
+        prompt = ConversationSummarizer()._build_summary_prompt("Bonjour", "short", None, "TICKET-123", "Colis abîmé")
+
+        assert "Colis abîmé" in prompt
+        assert "2-3 sentences" in prompt
+        assert "customer's language" in prompt
+        assert "never a customer ID" in prompt
     
     def test_get_max_tokens(self):
         """Test max tokens calculation."""

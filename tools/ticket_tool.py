@@ -67,7 +67,9 @@ def create_ticket(issue: str, customer_id: Optional[str] = None, priority: str =
     to a human agent. Tickets are assigned unique IDs and tracked for resolution.
 
     Args:
-        issue: Description of the customer's issue
+        issue: One short sentence (at most 100 characters) in the customer's language that names the
+            problem and the order number, for example "Damaged parcel, order 48213". It is the title of
+            the request in the staff inbox: no customer ID, no price, no tracking number, no history
         customer_id: Optional customer ID (if available)
         priority: Ticket priority - "low", "normal", "high", or "urgent"
         session_id: Optional session ID to link ticket to conversation
@@ -153,7 +155,7 @@ def _summarize_in_background(user_id: str, session_id: str, ticket_id: str, issu
         from utils.conversation_summarizer import ConversationSummarizer
         result = ConversationSummarizer().generate_summary(
             user_id=user_id, session_id=session_id, ticket_id=ticket_id,
-            summary_length="medium", ticket_issue=issue,
+            summary_length="short", ticket_issue=issue,
         )
         if result.get("status") != "success":
             print(f"[SUMMARY] No summary for ticket {ticket_id}: {result.get('error_message')}")

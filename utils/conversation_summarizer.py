@@ -281,56 +281,27 @@ class ConversationSummarizer:
         
         length_desc = length_instructions.get(summary_length, "1 paragraph")
         
-        prompt = f"""You are a customer support specialist creating a conversation summary for a human agent handoff.
+        prompt = f"""You are handing a customer support conversation over to a colleague.
 
-Conversation History:
+Conversation:
 {conversation_text}
 
 """
-        
         if ticket_id:
             prompt += f"Ticket ID: {ticket_id}\n"
-            if ticket_issue:
-                prompt += f"**IMPORTANT - Ticket Issue:** {ticket_issue}\n"
-                prompt += "The summary MUST focus on this specific issue. This is the main problem that led to ticket creation.\n"
-            prompt += "\n"
-        
-        if sentiment_info:
-            prompt += f"Sentiment Analysis: {json.dumps(sentiment_info, indent=2)}\n\n"
-        
         if ticket_issue:
-            prompt += f"""**CRITICAL**: The ticket was created for this specific issue: "{ticket_issue}"
+            prompt += f"Request to focus on: {ticket_issue}\n"
+        if sentiment_info:
+            prompt += f"Sentiment Analysis: {json.dumps(sentiment_info)}\n"
 
-Please create a comprehensive summary ({length_desc}) that MUST focus on this issue. The summary should include:
-
-1. **Customer Issue**: {ticket_issue} - Explain this problem in detail based on the conversation
-2. **Attempted Solutions**: What solutions or information were provided by the agent regarding this issue?
-3. **Current Status**: What is the current state of this specific issue? Is it resolved, pending, or escalated?
-4. **Key Details**: Important information related to this issue (order IDs, dates, amounts, etc.)
-5. **Sentiment Summary**: Brief summary of customer sentiment and emotion regarding this issue
-6. **Action Items**: What needs to be done next to resolve this issue? (list 2-4 items)
-7. **Next Steps**: Recommended next steps for the human agent to address this issue
-
-IMPORTANT: The summary MUST be about "{ticket_issue}". Do NOT summarize general greetings or unrelated conversation. Focus ONLY on the ticket issue.
-
-Format your response as a structured summary with clear sections. Be concise but comprehensive.
+        prompt += f"""
+Write a summary ({length_desc}) for that colleague: what the customer wants, what they were already told, and the
+next thing to do. Write in the customer's language, as plain sentences without headings, lists or markdown. Say
+"the customer", never a customer ID. Do not repeat the order's price or tracking number, and do not mention the
+sentiment analysis. State only what the conversation says.
 
 Summary:"""
-        else:
-            prompt += f"""Please create a comprehensive summary ({length_desc}) that includes:
 
-1. **Customer Issue**: What is the main problem or question the customer has?
-2. **Attempted Solutions**: What solutions or information were provided by the agent?
-3. **Current Status**: What is the current state of the issue? Is it resolved, pending, or escalated?
-4. **Key Details**: Important information like order IDs, dates, amounts, etc.
-5. **Sentiment Summary**: Brief summary of customer sentiment and emotion
-6. **Action Items**: What needs to be done next? (list 2-4 items)
-7. **Next Steps**: Recommended next steps for the human agent
-
-Format your response as a structured summary with clear sections. Be concise but comprehensive.
-
-Summary:"""
-        
         return prompt
     
     def _get_max_tokens(self, summary_length: str) -> int:
