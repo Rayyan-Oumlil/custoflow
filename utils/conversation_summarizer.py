@@ -10,6 +10,7 @@ from google.genai import Client
 
 from config.settings import settings
 from memory.conversation_history import conversation_history
+from utils.photos import with_photo
 
 # Set API key for Gemini
 os.environ["GOOGLE_API_KEY"] = settings.google_api_key
@@ -212,7 +213,7 @@ class ConversationSummarizer:
         formatted = []
         for msg in history:
             role = msg.get("role", "unknown")
-            content = msg.get("content", "")
+            content = with_photo(msg.get("content", ""), msg.get("metadata"))
             timestamp = msg.get("timestamp", "")
             
             if role == "user":

@@ -10,6 +10,7 @@ import threading
 # Add utils to path for cache import
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from utils.cache import order_cache, generate_cache_key
+from utils.refunds import with_refunds
 from utils.validation import validate_order_id, validate_customer_id
 
 # Global context storage for order operations (session_id, user_id, customer_id)
@@ -470,6 +471,8 @@ def lookup_order(order_id: str) -> Dict[str, any]:
             "error_message": f"Order {order_id} not found",
             "helpful_info": "Please check the order number in your confirmation email.",
         }
+    if result.get("status") == "success":
+        return {**result, "order": with_refunds([result["order"]])[0]}
     return result
 
 def get_customer_orders(customer_id: Optional[str] = None, session_id: Optional[str] = None) -> Dict[str, any]:
@@ -561,7 +564,7 @@ def get_customer_orders(customer_id: Optional[str] = None, session_id: Optional[
             if customer_orders:
                 return {
                     "status": "success",
-                    "orders": customer_orders,
+                    "orders": with_refunds(customer_orders),
                     "count": len(customer_orders),
                     "total_count": len(all_orders),  # Include total for reference
                     "filtered_test_orders": len(all_orders) - len(real_orders) if real_orders else 0

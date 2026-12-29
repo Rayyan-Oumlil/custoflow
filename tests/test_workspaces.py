@@ -2,13 +2,16 @@
 
     docker compose -f tests/stack.yml run --rm tests
 """
+import base64
+import io
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from api import server
-from utils import supabase_client
+from utils import photos, reply_draft, supabase_client
 from utils.workspace import set_workspace
 
 pytestmark = pytest.mark.skipif(not supabase_client.SUPABASE_ENABLED, reason="needs a database (tests/stack.yml)")
@@ -138,7 +141,7 @@ def test_a_refund_request_is_recorded(client):
     client.get("/orders", headers=headers)
     set_workspace(headers["X-Visitor-Id"])
     assert request_refund("47102", "Changed my mind")["status"] == "success"
-    assert supabase_client.supabase.table("refunds").select("order_id").execute().data == [{"order_id": "47102"}]
+    assert supabase_client.supabase.table("refunds").select("order_id").eq("customer_id", "cust_001").execute().data == [{"order_id": "47102"}]
     order = client.get("/orders/47102", headers=headers).json()["order"]
     assert "Changed my mind" in str(order["notes"])
 
@@ -180,3 +183,88 @@ def test_writing_in_an_existing_chat_keeps_its_name(client, replies):
     chat(client, headers, "Hello again")
     sessions = client.get("/sessions/by-customer/cust_001", headers=headers).json()
     assert "Maya Tremblay · Where are my headphones?" in [s["name"] for s in sessions]
+
+
+def photo_url():
+    out = io.BytesIO()
+    Image.new("RGB", (60, 40), "red").save(out, "PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def test_a_photo_reaches_the_ai_as_text_and_only_its_visitor(client, replies, monkeypatch):
+    asked = []
+    monkeypatch.setattr(photos, "ask_claude", lambda prompt, image: asked.append(image) or "A cracked screen.")
+    headers = visitor()
+    body = {"message": "It arrived like this", "user_id": "user_cust_001", "session_id": "session_maya_track",
+            "customer_id": "cust_001", "photo": photo_url()}
+    assert client.post("/chat", headers=headers, json=body).status_code == 200
+    assert "A cracked screen." in replies[-1]["message"]
+
+    history = client.get("/history/x?session_id=session_maya_track", headers=headers).json()
+    sent = next(m for m in history if m["content"] == "It arrived like this")
+    assert sent["metadata"]["photo_shows"] == "A cracked screen."
+    shown = client.get(f"/attachments/{sent['metadata']['photo']}", headers=headers)
+    assert shown.headers["content-type"] == "image/jpeg" and shown.content[:2] == b"\xff\xd8"
+    assert client.get(f"/attachments/{sent['metadata']['photo']}", headers=visitor()).status_code == 404
+
+    chat(client, headers, "And now?")
+    assert "A cracked screen." in str(replies[-1]["history"]) and len(asked) == 1
+    assert client.post("/chat", headers=headers, json={**body, "photo": "data:image/png;base64,AAAA"}).status_code == 400
+
+
+def test_a_photo_is_kept_when_the_ai_fails(client, replies, monkeypatch):
+    def fail(*args):
+        raise RuntimeError("model down")
+
+    headers = visitor()
+    body = {"message": "Look", "user_id": "user_cust_001", "session_id": "session_maya_track", "photo": photo_url()}
+    monkeypatch.setattr(photos, "ask_claude", fail)
+    assert client.post("/chat", headers=headers, json=body).status_code == 500
+    monkeypatch.setattr(photos, "ask_claude", lambda *args: "A box.")
+    assert client.post("/chat", headers=headers, json=body).status_code == 200
+    set_workspace(headers["X-Visitor-Id"])
+    assert len(supabase_client.supabase.table("attachments").select("attachment_id").execute().data) == 1
+
+
+def test_a_return_moves_step_by_step_and_the_agent_sees_it(client):
+    from tools.order_modification_tool import request_refund
+    from tools.order_tool import get_customer_orders, lookup_order
+    headers = visitor()
+    seeded = {r["order_id"]: r for r in client.get("/refunds", headers=headers).json()}
+    assert seeded["47688"]["status"] == "pending"
+    url = f"/refunds/{seeded['47688']['refund_id']}/status"
+    assert client.put(url, headers=headers, json={"status": "processed"}).status_code == 409
+    assert client.put(url, headers=headers, json={"status": "approved"}).status_code == 200
+    assert client.put("/refunds/nope/status", headers=headers, json={"status": "approved"}).status_code == 404
+    set_workspace(headers["X-Visitor-Id"])
+    assert lookup_order("47688")["order"]["refund"]["status"] == "approved"
+    assert get_customer_orders("cust_006")["orders"][0]["refund"]["status"] == "approved"
+    assert request_refund("47688", "again")["status"] == "error"
+    assert client.put(url, headers=headers, json={"status": "processed"}).status_code == 200
+    assert client.get("/orders/47688", headers=headers).json()["order"]["refund"]["status"] == "processed"
+
+
+def test_staff_get_a_draft_that_is_not_sent(client, monkeypatch):
+    prompts = []
+    monkeypatch.setattr(reply_draft, "ask_claude", lambda prompt: prompts.append(prompt) or " Hello Thomas ")
+    headers = visitor()
+    ticket = next(t for t in client.get("/tickets", headers=headers).json()["tickets"] if t["customer_id"] == "cust_006")
+    before = texts(client, headers, "session_thomas_refund")
+    assert client.post(f"/tickets/{ticket['ticket_id']}/draft", headers=headers).json() == {"draft": "Hello Thomas"}
+    assert "47688" in prompts[0] and "leaks from the bottom" in prompts[0] and "30 days of delivery" in prompts[0]
+    assert texts(client, headers, "session_thomas_refund") == before
+    assert client.post("/tickets/nope/draft", headers=headers).status_code == 404
+
+
+def test_a_conversation_has_one_rating_and_counts_in_the_overview(client):
+    headers = visitor()
+    before = client.get("/analytics/insights", headers=headers).json()
+    for helped in (True, False):
+        body = {"session_id": "session_maya_track", "helped": helped}
+        assert client.post("/ratings", headers=headers, json=body).status_code == 200
+    after = client.get("/analytics/insights", headers=headers).json()
+    assert (after["ratings"], after["helped"]) == (before["ratings"] + 1, before["helped"])
+    topics = {row["topic"]: row for row in after["topics"]}
+    assert sum(row["chats"] for row in after["topics"]) == 14
+    assert topics["payment"] == {"topic": "payment", "chats": 1, "to_person": 1}
+    assert client.post("/ratings", headers=headers, json={"session_id": "nope", "helped": True}).status_code == 404

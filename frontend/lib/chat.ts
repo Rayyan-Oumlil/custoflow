@@ -4,6 +4,17 @@ export interface ChatMessage {
   content: string
   human: boolean
   agent?: string
+  photo?: string
+}
+
+export interface Refund {
+  refund_id: string
+  order_id: string
+  customer_id: string
+  amount: number
+  reason?: string
+  status: "pending" | "approved" | "processed" | "rejected"
+  created_at: string
 }
 
 export interface CustomerOrder {
@@ -14,17 +25,21 @@ export interface CustomerOrder {
   items?: { name: string; quantity: number; price: number }[]
   tracking_number?: string
   estimated_delivery?: string
+  refund?: Refund
 }
 
 export interface HistoryEntry {
   id?: number | string
   role: "user" | "assistant"
   content: string
-  metadata?: { agent?: string; agent_used?: string; is_human_agent?: boolean }
+  metadata?: { agent?: string; agent_used?: string; is_human_agent?: boolean; photo?: string }
 }
 
 /** A message on its way: the ID of the last saved message tells it apart from an older identical one. */
-export interface Outgoing { text: string; after: number; error?: "tooFast" | "aiLimit" | "failed" }
+export interface Outgoing { text: string; photo?: string; after: number; error?: "tooFast" | "aiLimit" | "failed" }
+
+const REFUND_STEPS = { pending: 0, approved: 1, processed: 2, rejected: null } as const
+export const refundStep = (status: Refund["status"]): number | null => REFUND_STEPS[status]
 
 const STEPS: Record<string, number> = { processing: 0, shipped: 1, delivering: 2, delivery_soon: 2, delivered: 3 }
 
@@ -60,6 +75,7 @@ export function toMessages(entries: HistoryEntry[]): ChatMessage[] {
       content: entry.content,
       human: Boolean(entry.metadata?.is_human_agent) || agent === "human_agent",
       agent,
+      photo: entry.metadata?.photo && `/backend/attachments/${entry.metadata.photo}`,
     }
   })
 }

@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS public.workspaces (
 INSERT INTO public.workspaces (id) VALUES ('legacy') ON CONFLICT DO NOTHING;
 CREATE INDEX IF NOT EXISTS idx_workspaces_last_seen ON public.workspaces (last_seen);
 
+-- Photos customers attach to a message (base64 JPEG, made small by the API)
+CREATE TABLE IF NOT EXISTS public.attachments (
+    attachment_id text NOT NULL,
+    session_id character varying NOT NULL,
+    jpeg text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT ALL ON public.attachments TO service_role;
+
 CREATE OR REPLACE FUNCTION public.current_workspace() RETURNS text
 LANGUAGE sql STABLE AS $$
     SELECT nullif(nullif(current_setting('request.headers', true), '')::json ->> 'x-workspace', '')
@@ -25,7 +34,7 @@ DECLARE t text;
 BEGIN
     FOREACH t IN ARRAY ARRAY['sessions', 'orders', 'tickets', 'messages', 'feedback', 'refunds',
         'conversation_summaries', 'analytics_interactions', 'auto_learning',
-        'kb_updates_from_feedback', 'feedback_insights', 'agent_refinements']
+        'kb_updates_from_feedback', 'feedback_insights', 'agent_refinements', 'attachments']
     LOOP
         EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS workspace text NOT NULL DEFAULT ''legacy''', t);
         EXECUTE format('ALTER TABLE public.%I ALTER COLUMN workspace SET DEFAULT public.current_workspace()', t);
@@ -40,6 +49,7 @@ END $$;
 -- The same order, session or ticket ID now exists once per workspace
 ALTER TABLE public.analytics_interactions DROP CONSTRAINT IF EXISTS analytics_interactions_session_id_fkey;
 ALTER TABLE public.conversation_summaries DROP CONSTRAINT IF EXISTS conversation_summaries_session_id_fkey;
+ALTER TABLE public.attachments DROP CONSTRAINT IF EXISTS attachments_session_id_fkey;
 ALTER TABLE public.feedback DROP CONSTRAINT IF EXISTS feedback_session_id_fkey;
 ALTER TABLE public.messages DROP CONSTRAINT IF EXISTS messages_session_id_fkey;
 ALTER TABLE public.tickets DROP CONSTRAINT IF EXISTS tickets_session_id_fkey;
@@ -48,6 +58,7 @@ ALTER TABLE public.kb_updates_from_feedback DROP CONSTRAINT IF EXISTS kb_updates
 
 ALTER TABLE public.sessions DROP CONSTRAINT IF EXISTS sessions_pkey, ADD CONSTRAINT sessions_pkey PRIMARY KEY (workspace, session_id);
 ALTER TABLE public.orders DROP CONSTRAINT IF EXISTS orders_pkey, ADD CONSTRAINT orders_pkey PRIMARY KEY (workspace, order_id);
+ALTER TABLE public.attachments DROP CONSTRAINT IF EXISTS attachments_pkey, ADD CONSTRAINT attachments_pkey PRIMARY KEY (workspace, attachment_id);
 ALTER TABLE public.tickets DROP CONSTRAINT IF EXISTS tickets_pkey, ADD CONSTRAINT tickets_pkey PRIMARY KEY (workspace, ticket_id);
 ALTER TABLE public.auto_learning DROP CONSTRAINT IF EXISTS auto_learning_pkey, ADD CONSTRAINT auto_learning_pkey PRIMARY KEY (workspace, learning_id);
 ALTER TABLE public.feedback DROP CONSTRAINT IF EXISTS feedback_feedback_id_key, ADD CONSTRAINT feedback_feedback_id_key UNIQUE (workspace, feedback_id);
@@ -59,6 +70,7 @@ ALTER TABLE public.agent_refinements DROP CONSTRAINT IF EXISTS agent_refinements
 
 ALTER TABLE public.analytics_interactions ADD CONSTRAINT analytics_interactions_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
 ALTER TABLE public.conversation_summaries ADD CONSTRAINT conversation_summaries_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
+ALTER TABLE public.attachments ADD CONSTRAINT attachments_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
 ALTER TABLE public.feedback ADD CONSTRAINT feedback_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
 ALTER TABLE public.messages ADD CONSTRAINT messages_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
 ALTER TABLE public.tickets ADD CONSTRAINT tickets_session_id_fkey FOREIGN KEY (workspace, session_id) REFERENCES public.sessions ON DELETE CASCADE;
@@ -97,6 +109,9 @@ BEGIN
     INSERT INTO feedback (workspace, feedback_id, session_id, user_id, ticket_id, feedback_type, rating, comment, reason, category, agent_used, created_at, updated_at)
         SELECT ws, feedback_id, session_id, user_id, ticket_id, feedback_type, rating, comment, reason, category, agent_used, created_at + shift, updated_at + shift
         FROM feedback WHERE workspace = 'seed';
+    INSERT INTO refunds (workspace, refund_id, order_id, customer_id, amount, reason, status, created_at, updated_at)
+        SELECT ws, refund_id, order_id, customer_id, amount, reason, status, created_at + shift, updated_at + shift
+        FROM refunds WHERE workspace = 'seed';
 
     -- Visitors get a random ID per browser, so old copies are never opened again
     DELETE FROM workspaces WHERE id NOT IN ('seed', 'legacy') AND (

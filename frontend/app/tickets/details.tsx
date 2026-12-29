@@ -1,4 +1,5 @@
 import { useLanguage } from "@/components/language"
+import { ReturnActions } from "@/components/return-actions"
 import type { CustomerOrder } from "@/lib/chat"
 import { money, shortDate } from "@/lib/i18n"
 import type { InboxTicket } from "@/lib/inbox"
@@ -14,9 +15,10 @@ interface DetailsProps {
   order: CustomerOrder | null
   summary: string | null
   otherRequests: number
+  onReturnMoved: () => void
 }
 
-export function Details({ ticket, order, summary, otherRequests }: DetailsProps) {
+export function Details({ ticket, order, summary, otherRequests, onReturnMoved }: DetailsProps) {
   const { lang, t } = useLanguage()
   return (
     <>
@@ -43,6 +45,14 @@ export function Details({ ticket, order, summary, otherRequests }: DetailsProps)
           {order.total != null && <Fact label={t.inbox.total} value={money(lang, order.total)} />}
           {order.estimated_delivery && order.status !== "delivered" && <Fact label={t.inbox.arrives} value={shortDate(lang, order.estimated_delivery)} />}
           {order.tracking_number && <Fact label={t.inbox.tracking} value={order.tracking_number} />}
+        </section>
+      )}
+      {order?.refund && (
+        <section className={styles.box}>
+          <h2>{t.returns.one}</h2>
+          <Fact label={t.inbox.status} value={t.returns.status[order.refund.status]} />
+          <Fact label={t.returns.amount} value={money(lang, order.refund.amount)} />
+          <ReturnActions refund={order.refund} onMoved={onReturnMoved} />
         </section>
       )}
       <section className={styles.box}>

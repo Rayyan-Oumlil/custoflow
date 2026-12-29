@@ -416,7 +416,7 @@ def request_refund(order_id: str, reason: str, amount: Optional[float] = None) -
     
     Args:
         order_id: The order ID to request refund for
-        reason: Reason for the refund request
+        reason: What is wrong, in under 12 words, in the customer's language. Staff and the customer read it.
         amount: Optional refund amount (if partial refund). If not provided, full order amount is assumed.
         
     Returns:
@@ -458,6 +458,13 @@ def request_refund(order_id: str, reason: str, amount: Optional[float] = None) -
                 "error_message": f"Order {order_id} is already cancelled. Refund may have already been processed."
             }
         
+        existing = existing_order.get("refund")
+        if existing and existing["status"] != "rejected":
+            return {
+                "status": "error",
+                "error_message": f"Order {order_id} already has a refund request ({existing['status']}). Tell the customer where it stands.",
+            }
+
         # Determine refund amount
         refund_amount = amount if amount is not None else order_total
         

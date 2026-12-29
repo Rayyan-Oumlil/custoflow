@@ -1,0 +1,4 @@
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.actions button { min-height: 44px; padding: 0 16px; border-radius: 99px; border: 1px solid #c9cbda; background: #fff; color: #0e0f14; font-weight: 700; }
+.actions button[data-main="true"] { border-color: #0f6b4f; background: #0f6b4f; color: #fff; }
+.actions span { color: #b0123c; font-weight: 600; }

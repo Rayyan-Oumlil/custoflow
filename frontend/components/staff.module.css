@@ -40,6 +40,17 @@
 .badge[data-tone="delivered"] { background: #c8f53c; color: #0e0f14; }
 .badge[data-tone="cancelled"] { background: #ecedf3; color: #51566b; }
 
+.returns { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.returns li { display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-top: 1px solid #e2e3ec; }
+.returns li:first-child { padding-top: 0; border-top: 0; }
+.returns li > div:first-child { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.badge[data-tone="pending"] { background: #ffeccc; color: #7a4a00; }
+.badge[data-tone="processed"] { background: #c8f53c; color: #0e0f14; }
+.badge[data-tone="rejected"] { background: #ecedf3; color: #51566b; }
+.topics { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.topics li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.topics .track { grid-column: 1 / -1; }
+
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .filters button { min-height: 44px; padding: 0 16px; border-radius: 99px; border: 1px solid #c9cbda; background: #fff; color: inherit; font-weight: 700; font-size: 12px; }
 .filters button[aria-pressed="true"] { border-color: #0f6b4f; background: #0f6b4f; color: #fff; }
@@ -49,6 +60,7 @@
 .orders .badge { justify-self: start; }
 
 @media (max-width: 760px) {
+  .topics li { grid-template-columns: 1fr; }
   .orders li { grid-template-columns: 1fr auto; gap: 4px 12px; }
   .orders li > :nth-child(2), .orders li > :nth-child(5) { justify-self: end; }
   .orders li > :nth-child(3) { grid-column: 1 / -1; }

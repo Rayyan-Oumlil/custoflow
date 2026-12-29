@@ -15,6 +15,7 @@ export interface Conversation {
 interface Place { customerId: string | null; sessionId: string | null }
 
 const POLL_MS = 3000
+const ORDER_POLL_MS = 10_000
 const STORAGE_KEY = "custoflow_chat"
 const NOWHERE: Place = { customerId: null, sessionId: null }
 
@@ -94,14 +95,18 @@ export function useChat() {
 
   const orderId = currentOrderId(saved)
 
+  useEffect(() => { setOrder(null) }, [orderId, customerId])
+
   useEffect(() => {
-    setOrder(null)
     if (!orderId || !customerId) return
     let current = true
-    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`)
+    const load = () => apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`)
       .then((data) => { if (current) setOrder(ownOrder(data.order, customerId)) })
       .catch(() => { if (current) setOrder(null) }) // the number was not one of this customer's orders
-    return () => { current = false }
+    load()
+    // Staff can approve a return while the customer watches
+    const poll = setInterval(() => { if (!document.hidden) load() }, ORDER_POLL_MS)
+    return () => { current = false; clearInterval(poll) }
   }, [orderId, customerId, saved.length])
 
   const open = (id: string | null) => {
@@ -120,24 +125,24 @@ export function useChat() {
     return session_id
   }
 
-  const send = (text: string): boolean => {
+  const send = (text: string, photo?: string): boolean => {
     const message = text.trim()
     if (!message || busy.current) return false
-    deliver({ text: message, after: lastId(saved) })
+    deliver({ text: message, photo, after: lastId(saved) })
     return true
   }
 
   const deliver = async (next: Outgoing) => {
     busy.current = true
-    setOutgoing({ text: next.text, after: next.after })
+    setOutgoing({ ...next, error: undefined })
     let id = sessionId
     try {
       id = id ?? await createConversation(next.text.slice(0, 60))
-      await apiClient.post("/chat", { user_id: `user_${customerId}`, session_id: id, message: next.text, customer_id: customerId })
+      await apiClient.post("/chat", { user_id: `user_${customerId}`, session_id: id, message: next.text, photo: next.photo, customer_id: customerId })
       await loadThread(id)
       if (activeSession.current === id) setOutgoing(null)
     } catch (error: unknown) {
-      if (activeSession.current === id) setOutgoing({ text: next.text, after: next.after, error: reason(error) })
+      if (activeSession.current === id) setOutgoing({ ...next, error: reason(error) })
     } finally {
       busy.current = false
     }
@@ -155,7 +160,7 @@ export function useChat() {
   }
 
   const messages: ChatMessage[] = outgoing && !isSaved(outgoing, saved)
-    ? [...saved, { id: "outgoing", role: "user", content: outgoing.text, human: false }]
+    ? [...saved, { id: "outgoing", role: "user", content: outgoing.text, human: false, photo: outgoing.photo }]
     : saved
   const sending = outgoing && !outgoing.error ? outgoing.text : null
   const last = messages.at(-1)
@@ -164,6 +169,7 @@ export function useChat() {
   return {
     ready: place !== null, customerId, sessionId, conversations, messages, order, sending, loading, loadError, online,
     failed: outgoing?.error ?? null,
+    rateable: !outgoing && Boolean(sessionId) && last?.role === "assistant",
     waiting: !outgoing && personHere && last?.role === "user",
     handedOver: !outgoing && last?.agent === "escalation_agent",
     closed: conversations.find((c) => c.session_id === sessionId)?.is_active === false,

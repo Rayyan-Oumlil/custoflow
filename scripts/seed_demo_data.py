@@ -136,6 +136,12 @@ TICKETS = [
     ("marcus_setup", "resolved", "low", "Hue bulbs not pairing with bridge"),
 ]
 
+# order, customer, amount, status, days since requested, reason
+REFUNDS = [
+    ("47688", "cust_006", 399.95, "pending", 2.1, "The espresso machine leaks from the bottom"),
+    ("48022", "cust_008", 449.00, "processed", 3.2, "Cancelled before it shipped"),
+]
+
 
 def sql(value) -> str:
     if value is None:
@@ -203,11 +209,19 @@ def ticket_rows():
         )
 
 
+def refund_rows():
+    for order_id, customer, amount, status, days, reason in REFUNDS:
+        yield insert(
+            "refunds", refund_id=f"REFUND-{order_id}", order_id=order_id, customer_id=customer, amount=amount,
+            reason=reason, status=status, created_at=ago(days), updated_at=ago(days),
+        )
+
+
 def main() -> None:
     print("BEGIN;")
     print("DELETE FROM workspaces WHERE id = 'seed';")
     print("INSERT INTO workspaces (id) VALUES ('seed');")
-    for row in [*order_rows(), *chat_rows(), *ticket_rows()]:
+    for row in [*order_rows(), *chat_rows(), *ticket_rows(), *refund_rows()]:
         print(row)
     print("COMMIT;")
 

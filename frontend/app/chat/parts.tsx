@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { DemoNote } from "@/components/demo-note"
 import { useLanguage } from "@/components/language"
-import { timelineStep, type CustomerOrder } from "@/lib/chat"
+import { apiClient } from "@/lib/api-client"
+import { refundStep, timelineStep, type CustomerOrder, type Refund } from "@/lib/chat"
 import { DEMO_CUSTOMERS } from "@/lib/demo-customers"
 import { money, shortDate } from "@/lib/i18n"
 import styles from "./chat.module.css"
@@ -34,7 +35,65 @@ export function OrderCard({ order }: { order: CustomerOrder }) {
         </ol>
       )}
       {order.tracking_number && <div className={styles.orderMeta}>{t.chat.tracking} <code>{order.tracking_number}</code></div>}
+      {order.refund && <ReturnTracker refund={order.refund} />}
     </section>
+  )
+}
+
+function ReturnTracker({ refund }: { refund: Refund }) {
+  const { lang, t } = useLanguage()
+  const step = refundStep(refund.status)
+  return (
+    <div className={styles.refund} role="status">
+      <div className={styles.orderTop}>
+        <strong>{t.returns.yours} · {money(lang, refund.amount)}</strong>
+        <span className={styles.chip}>{t.returns.status[refund.status]}</span>
+      </div>
+      {step === null ? <div className={styles.orderMeta}>{t.returns.refusedHint}</div> : (
+        <ol className={styles.timeline}>
+          {t.returns.timeline.map((label, index) => (
+            <li key={label} data-done={index <= step} aria-current={index === step ? "step" : undefined}>{label}</li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+const RATED_KEY = "custoflow_rated"
+const readRated = (): Record<string, boolean> => JSON.parse(localStorage.getItem(RATED_KEY) ?? "{}")
+
+/** One quick question per conversation. "No" offers a person. */
+export function Rate({ sessionId, onPerson }: { sessionId: string; onPerson: () => void }) {
+  const { t } = useLanguage()
+  const [helped, setHelped] = useState<boolean | null>(() => readRated()[sessionId] ?? null)
+  const [failed, setFailed] = useState(false)
+
+  const rate = async (value: boolean) => {
+    setFailed(false)
+    try {
+      await apiClient.post("/ratings", { session_id: sessionId, helped: value })
+      localStorage.setItem(RATED_KEY, JSON.stringify({ ...readRated(), [sessionId]: value }))
+      setHelped(value)
+    } catch {
+      setFailed(true)
+    }
+  }
+
+  if (helped !== null) {
+    return (
+      <div className={styles.rate} role="status">
+        {helped ? t.chat.rate.thanks : t.chat.rate.sorry}
+        {!helped && <button type="button" className={styles.secondary} onClick={onPerson}>{t.chat.rate.person}</button>}
+      </div>
+    )
+  }
+  return (
+    <div className={styles.rate}>
+      {failed ? t.chat.rate.failed : t.chat.rate.ask}
+      <button type="button" className={styles.secondary} onClick={() => rate(true)}>{t.chat.rate.yes}</button>
+      <button type="button" className={styles.secondary} onClick={() => rate(false)}>{t.chat.rate.no}</button>
+    </div>
   )
 }
 

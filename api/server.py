@@ -3,7 +3,7 @@ from fastapi import FastAPI, HTTPException, Request, Query, UploadFile, File, Fo
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 import asyncio
 import os
 import secrets
@@ -25,7 +25,7 @@ from utils.multilingual import detect_language, get_greeting, get_error_message
 from memory.conversation_history import conversation_history
 from memory.session_metadata import session_metadata
 from utils.auto_improver import start_auto_improvements, run_improvements_now
-from utils import handoff, supabase_client
+from utils import handoff, insights, photos, refunds, reply_draft, supabase_client
 from utils.workspace import current_workspace, set_workspace
 
 # Setup logging
@@ -157,6 +157,7 @@ class ChatRequest(BaseModel):
     user_id: Optional[str] = Field(default="guest", max_length=50, description="User identifier")
     session_id: Optional[str] = Field(default=None, max_length=100, description="Session identifier")
     customer_id: Optional[str] = Field(default=None, max_length=50, description="Customer identifier")
+    photo: Optional[str] = Field(default=None, max_length=photos.MAX_ENCODED, description="JPG, PNG or WebP as a data URL")
     inject_refinements: Optional[bool] = Field(default=False, description="If True, inject active refinements minimally into the message")
 
 
@@ -218,6 +219,11 @@ async def chat(request: ChatRequest, http_request: Request):
         if not is_valid:
             raise HTTPException(status_code=400, detail=error_msg)
         
+        try:
+            jpeg = await asyncio.to_thread(photos.clean, request.photo) if request.photo else None
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error))
+
         # Validate user ID
         is_valid, error_msg = validate_user_id(request.user_id)
         if not is_valid:
@@ -300,14 +306,22 @@ async def chat(request: ChatRequest, http_request: Request):
         # Stored before the AI answers, so a reload or a failure never loses what the customer wrote.
         # Already there when the customer retries a message whose answer failed.
         is_retry = bool(history) and history[-1].get("role") == "user" and history[-1].get("content") == sanitized_message
+        photo_metadata = {}
         if is_retry:
+            photo_metadata = history[-1].get("metadata") or {}
             history = history[:-1]
         else:
+            if jpeg:
+                try:
+                    photo_metadata = {"photo": await asyncio.to_thread(photos.save, session_id, jpeg)}
+                except ValueError as error:
+                    raise HTTPException(status_code=400, detail=str(error))
             conversation_history.add_message(
                 user_id=request.user_id,
                 session_id=session_id,
                 role="user",
-                content=sanitized_message
+                content=sanitized_message,
+                metadata=photo_metadata
             )
         # Local sentiment/urgency triage for operators (no API call)
         try:
@@ -329,7 +343,8 @@ async def chat(request: ChatRequest, http_request: Request):
         metrics.increment("messages_received")
         
         # Optionally inject refinements MINIMALLY (only if user explicitly requests it)
-        message_text = sanitized_message
+        photo_metadata = await asyncio.to_thread(photos.describe, session_id, photo_metadata)
+        message_text = photos.with_photo(sanitized_message, photo_metadata)
         if request.inject_refinements:
             try:
                 from utils.agent_improver import AgentImprover
@@ -338,7 +353,7 @@ async def chat(request: ChatRequest, http_request: Request):
                 refinement_note = improver.get_active_refinements_for_agent("orchestrator", minimal=True)
                 if refinement_note:
                     # Minimal injection: just append a tiny note at the end
-                    message_text = sanitized_message + refinement_note
+                    message_text += refinement_note
                     logger.info("Injected minimal refinements (user requested)")
             except Exception as e:
                 logger.debug(f"Could not inject refinements: {e}")
@@ -1692,7 +1707,7 @@ async def get_order(order_id: str):
     result = _lookup_order_unchecked(order_id)
     if result.get("status") != "success":
         raise HTTPException(status_code=404, detail=f"Order {order_id} not found")
-    return {"order": result["order"]}
+    return {"order": refunds.with_refunds([result["order"]])[0]}
 
 
 @app.put("/orders/{order_id}", dependencies=[Depends(require_admin)])
@@ -2527,76 +2542,68 @@ async def run_improvements_now_endpoint():
 
 
 @app.get("/refunds", dependencies=[Depends(require_admin)])
-async def get_refunds():
-    """
-    Get all refund requests.
-    Returns a list of all refunds in the database.
-    """
-    try:
-        from utils.supabase_client import SUPABASE_ENABLED
-        if SUPABASE_ENABLED:
-            from utils.supabase_client import supabase
-            result = supabase.table("refunds").select("*").order("created_at", desc=True).execute()
-            return result.data or []
-        
-        # Fallback: return empty list if Supabase not enabled
-        return []
-    except Exception as e:
-        logger.error(f"Error fetching refunds: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to fetch refunds: {str(e)}")
+def get_refunds():
+    """Every return, newest first."""
+    return refunds.all_refunds()
+
+
+class RefundStatus(BaseModel):
+    status: Literal["approved", "rejected", "processed"]
 
 
 @app.put("/refunds/{refund_id}/status", dependencies=[Depends(require_admin)])
-async def update_refund_status(refund_id: str, request: dict):
-    """
-    Update the status of a refund request.
-    
-    Body:
-    {
-        "status": "pending" | "approved" | "rejected" | "processed",
-        "note": "optional note"
-    }
-    """
+def update_refund_status(refund_id: str, request: RefundStatus):
+    """Move a return to its next step."""
     try:
-        new_status = request.get("status")
-        note = request.get("note")
-        
-        if new_status not in ["pending", "approved", "rejected", "processed"]:
-            raise HTTPException(status_code=400, detail="Invalid status. Must be: pending, approved, rejected, or processed")
-        
-        from utils.supabase_client import SUPABASE_ENABLED
-        if SUPABASE_ENABLED:
-            from utils.supabase_client import supabase
-            from datetime import datetime
-                
-            # Update refund status
-            update_data = {
-                "status": new_status,
-                "updated_at": datetime.now().isoformat()
-            }
-                
-            # If status is processed, set processed_at
-            if new_status == "processed":
-                update_data["processed_at"] = datetime.now().isoformat()
-                
-            result = supabase.table("refunds").update(update_data).eq("refund_id", refund_id).execute()
-                
-            if not result.data:
-                raise HTTPException(status_code=404, detail=f"Refund {refund_id} not found")
-                
-            return {
-                "status": "success",
-                "refund_id": refund_id,
-                "new_status": new_status,
-                "message": f"Refund status updated to {new_status}"
-            }
-        
-        raise HTTPException(status_code=500, detail="Supabase not enabled")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error updating refund status: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to update refund status: {str(e)}")
+        return refunds.move(refund_id, request.status)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
+@app.get("/attachments/{photo_id}")
+def get_attachment(photo_id: str):
+    jpeg = photos.load(photo_id)
+    if jpeg is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/tickets/{ticket_id}/draft", dependencies=[Depends(require_admin)])
+def draft_ticket_reply(ticket_id: str):
+    """A suggested reply for staff. It is not sent."""
+    ticket = next((t for t in supabase_client.get_tickets() if t["ticket_id"] == ticket_id), None)
+    if not ticket:
+        raise HTTPException(status_code=404, detail=f"Ticket {ticket_id} not found")
+    if not daily_limiter.is_allowed("everyone")[0]:
+        raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
+    history = conversation_history.get_history(ticket["user_id"], limit=20, session_id=ticket["session_id"])
+    try:
+        return {"draft": reply_draft.draft(ticket, history)}
+    except Exception as error:
+        logger.exception("Draft for %s failed", ticket_id)
+        raise HTTPException(status_code=502, detail="The assistant could not write a draft") from error
+
+
+class Rating(BaseModel):
+    session_id: str = Field(max_length=100)
+    helped: bool
+
+
+@app.post("/ratings")
+def rate_conversation(request: Rating):
+    session = supabase_client.get_session(request.session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    insights.rate(session, request.helped)
+    return {"status": "success"}
+
+
+@app.get("/analytics/insights")
+def get_insights():
+    """What customers ask about most, how many chats reached a person, and how many helped."""
+    return insights.overview()
 
 
 @app.post("/speech/transcribe")

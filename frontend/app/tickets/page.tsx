@@ -33,8 +33,13 @@ export default function InboxPage() {
     setShowDetails(false)
   }
 
-  const send = async (event: React.FormEvent) => {
-    event.preventDefault()
+  const suggest = async () => {
+    const text = await inbox.draft()
+    if (text) setReply(text)
+  }
+
+  const send = async (event?: React.FormEvent) => {
+    event?.preventDefault()
     if (!reply.trim() || inbox.saving) return
     if (await inbox.reply(reply.trim())) setReply("")
   }
@@ -93,6 +98,7 @@ export default function InboxPage() {
                   ? <button type="button" className={styles.secondary} disabled={inbox.saving} onClick={() => inbox.setStatus("open")}>{t.inbox.reopen}</button>
                   : <button type="button" className={styles.primary} disabled={inbox.saving} onClick={() => inbox.setStatus("resolved")}>{t.inbox.resolve}</button>}
               </div>
+              {inbox.draftFailed && <div className={styles.banner} role="alert">{t.inbox.draftError}</div>}
               {inbox.saveFailed && <div className={styles.banner} role="alert">{t.inbox.saveError}</div>}
               <div className={styles.log} ref={log} role="log" aria-label={t.inbox.conversation}>
                 <div className={styles.messages}>
@@ -101,14 +107,24 @@ export default function InboxPage() {
                   {inbox.messages?.map((message) => (
                     <div key={message.id} className={message.role === "user" ? styles.customer : styles.ours}>
                       {message.role === "assistant" && <strong>{message.human ? t.inbox.team : t.inbox.assistant}</strong>}
+                      {message.photo && <img src={message.photo} alt={t.chat.photoAlt} className={styles.photo} />}
                       {message.content}
                     </div>
                   ))}
                 </div>
               </div>
               <form className={styles.composer} onSubmit={send}>
-                <input aria-label={`${t.inbox.replyTo} ${name(selected)}`} placeholder={t.inbox.placeholder} maxLength={5000}
-                  value={reply} onChange={(event) => setReply(event.target.value)} />
+                <button type="button" className={styles.secondary} disabled={inbox.drafting} onClick={suggest}>
+                  {inbox.drafting ? t.inbox.drafting : t.inbox.suggest}
+                </button>
+                <textarea aria-label={`${t.inbox.replyTo} ${name(selected)}`} placeholder={t.inbox.placeholder} maxLength={5000}
+                  rows={reply.length > 60 ? 5 : 1} value={reply} onChange={(event) => setReply(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault()
+                      send()
+                    }
+                  }} />
                 <button type="submit" className={styles.primary} disabled={!reply.trim() || inbox.saving}>{t.inbox.send}</button>
               </form>
             </>
@@ -118,7 +134,7 @@ export default function InboxPage() {
         {selected && (
           <aside className={styles.details} data-open={showDetails} aria-label={t.inbox.caseDetails}>
             <button type="button" className={`${styles.secondary} ${styles.detailsClose}`} onClick={() => setShowDetails(false)}>{t.inbox.close}</button>
-            <Details ticket={selected} order={inbox.order} summary={inbox.summary}
+            <Details ticket={selected} order={inbox.order} summary={inbox.summary} onReturnMoved={inbox.loadOrder}
               otherRequests={tickets!.filter((other) => other.customer_id === selected.customer_id).length - 1} />
           </aside>
         )}

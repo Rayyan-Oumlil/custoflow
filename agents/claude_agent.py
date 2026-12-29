@@ -28,6 +28,7 @@ from agents.orchestrator_agent import orchestrator_agent
 from agents.order_agent import order_agent
 from agents.sentiment_agent import sentiment_agent
 from utils.claude_llm import locked_options, result_text
+from utils.photos import with_photo
 from utils.request_context import get_request_context
 
 SERVER = "custoflow"
@@ -46,8 +47,8 @@ ROUTING_NOTE = """
 To use one of the agents above, call the Agent tool with subagent_type set to its name. It sees only
 what you write, so include the customer's message and the context it needs. FAQ, order and ticket
 tools belong to those agents: do not call them yourself. Write your final reply in plain sentences,
-without markdown, in the language of the customer's latest message. The chat carries text only: ask
-the customer to describe a problem in words, never for a photo or a file."""
+without markdown, in the language of the customer's latest message. Customers can attach
+a photo to a message: ask for one when seeing the problem would help. They cannot send other files."""
 
 # Without this the model cannot tell a claim typed in the chat from the real account
 IDENTITY_NOTE = """
@@ -126,7 +127,7 @@ def _options(note: str = ""):
 def _prompt(message: str, history: list[dict]) -> str:
     if not history:
         return message
-    lines = "\n".join(f"{m.get('role')}: {m.get('content')}" for m in history[-HISTORY_TURNS:])
+    lines = "\n".join(f"{m.get('role')}: {with_photo(m.get('content'), m.get('metadata'))}" for m in history[-HISTORY_TURNS:])
     return f"Conversation so far:\n{lines}\n\nNew message from the customer:\n{message}"
 
 

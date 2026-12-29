@@ -17,6 +17,8 @@ export function useInbox() {
   const [threadFailed, setThreadFailed] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [drafting, setDrafting] = useState(false)
+  const [draftFailed, setDraftFailed] = useState(false)
   const activeId = useRef<string | null>(null)
 
   const loadQueue = useCallback(async () => {
@@ -40,6 +42,7 @@ export function useInbox() {
     setMessages(null)
     setSaveFailed(false)
     setThreadFailed(false)
+    setDraftFailed(false)
     setSelectedId(id)
   }
 
@@ -79,15 +82,17 @@ export function useInbox() {
     : null
   const customerId = selected?.customer_id
 
+  const loadOrder = useCallback(async () => {
+    if (!orderId || !customerId) return
+    const id = activeId.current
+    const data = await apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`).catch(() => null) // the number was not an order
+    if (data && activeId.current === id) setOrder(ownOrder(data.order, customerId))
+  }, [orderId, customerId])
+
   useEffect(() => {
     setOrder(null)
-    if (!orderId || !customerId) return
-    let current = true
-    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`)
-      .then((data) => { if (current) setOrder(ownOrder(data.order, customerId)) })
-      .catch(() => {}) // the number was not an order
-    return () => { current = false }
-  }, [orderId, customerId])
+    loadOrder()
+  }, [loadOrder])
 
   // The summary is written by the AI a few seconds after the request opens
   useEffect(() => {
@@ -121,8 +126,26 @@ export function useInbox() {
     }
   }
 
+  /** The assistant's suggestion, or null when it could not write one or staff moved to another request. */
+  const draft = async (): Promise<string | null> => {
+    const id = selectedId
+    setDrafting(true)
+    setDraftFailed(false)
+    try {
+      const data = await apiClient.post<{ draft: string }>(`/tickets/${id}/draft`, {})
+      return activeId.current === id ? data.draft : null
+    } catch {
+      if (activeId.current === id) setDraftFailed(true)
+      return null
+    } finally {
+      setDrafting(false)
+    }
+  }
+
   const reply = (text: string) => save(() => apiClient.post(`/tickets/${selectedId}/message`, { message: text }))
   const setStatus = (status: "resolved" | "open") => save(() => apiClient.put(`/tickets/${selectedId}/status`, { status }))
 
-  return { tickets, selected, messages, order, summary, queueFailed, threadFailed, saveFailed, saving, select, reply, setStatus }
+  return {
+    tickets, selected, messages, order, summary, queueFailed, threadFailed, saveFailed, saving, drafting, draftFailed,
+    select, reply, setStatus, draft, loadOrder }
 }

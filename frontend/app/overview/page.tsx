@@ -21,6 +21,7 @@ interface Totals {
 
 interface Day { interactions: number }
 interface Order { status: string }
+interface Insights { topics: { topic: string; chats: number; to_person: number }[]; ratings: number; helped: number }
 
 function Breakdown({ title, counts, labels }: { title: string; counts: [string, number][]; labels: Record<string, string> }) {
   const peak = Math.max(1, ...counts.map(([, count]) => count))
@@ -46,6 +47,7 @@ export default function DashboardPage() {
   const [days, setDays] = useState<Day[]>([])
   const [tickets, setTickets] = useState<InboxTicket[]>([])
   const [orders, setOrders] = useState<Order[]>([])
+  const [insights, setInsights] = useState<Insights | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -54,8 +56,10 @@ export default function DashboardPage() {
       apiClient.get<Day[]>("/analytics/daily"),
       apiClient.get<{ tickets: InboxTicket[] }>("/tickets"),
       apiClient.get<{ orders: Order[] }>("/orders"),
+      apiClient.get<Insights>("/analytics/insights"),
     ])
-      .then(([nextTotals, nextDays, data, nextOrders]) => {
+      .then(([nextTotals, nextDays, data, nextOrders, nextInsights]) => {
+        setInsights(nextInsights)
         setTotals(nextTotals)
         setDays(nextDays)
         setTickets(data.tickets)
@@ -109,6 +113,21 @@ export default function DashboardPage() {
                 ))}
               </ol>
             </section>
+            {insights && (
+              <section className={styles.box}>
+                <h2>{t.dashboard.topicsTitle}</h2>
+                <ul className={styles.topics}>
+                  {insights.topics.map((row) => (
+                    <li key={row.topic}>
+                      <strong>{t.dashboard.topics[row.topic] ?? row.topic}</strong>
+                      <span className={styles.muted}>{t.dashboard.chats(row.chats, row.to_person)}</span>
+                      <span className={styles.track}><i style={{ width: `${(row.chats / insights.topics[0].chats) * 100}%` }} /></span>
+                    </li>
+                  ))}
+                </ul>
+                {insights.ratings > 0 && <p><strong>{t.dashboard.helped(insights.helped, insights.ratings)}</strong></p>}
+              </section>
+            )}
             <div className={styles.columns}>
               <Breakdown title={t.dashboard.byStatus} counts={byStatus} labels={t.status} />
               <Breakdown title={t.dashboard.byPriority} counts={byPriority} labels={t.priority} />

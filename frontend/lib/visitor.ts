@@ -13,11 +13,14 @@ const PUBLIC_ROUTES: [string, RegExp][] = [
   ["GET", /^\/orders(\/\w+)?$/],
   ["GET", /^\/tickets$/],
   ["GET", /^\/tickets\/[\w-]+\/summary$/],
-  ["GET", /^\/analytics(\/daily)?$/],
+  ["GET", /^\/analytics(\/daily|\/insights)?$/],
+  ["GET", /^\/refunds$/],
+  ["GET", /^\/attachments\/[0-9a-f]{32}$/],
   ["POST", /^\/sessions\/create$/],
   ["POST", /^\/chat$/],
-  ["POST", /^\/tickets\/[\w-]+\/message$/],
-  ["PUT", /^\/tickets\/[\w-]+\/status$/],
+  ["POST", /^\/tickets\/[\w-]+\/(message|draft)$/],
+  ["POST", /^\/ratings$/],
+  ["PUT", /^\/(tickets|refunds)\/[\w-]+\/status$/],
 ]
 
 export const isPublicRoute = (method: string, path: string): boolean =>

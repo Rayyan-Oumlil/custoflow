@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useLanguage } from "@/components/language"
+import { Returns } from "@/components/returns"
 import { StaffHeader } from "@/components/staff-header"
 import styles from "@/components/staff.module.css"
 import { apiClient } from "@/lib/api-client"
@@ -39,6 +40,7 @@ export default function OrdersPage() {
           <h1>{t.orders.title}</h1>
           <p className={styles.muted}>{t.orders.intro}</p>
         </div>
+        <Returns />
         {failed && <div className={styles.banner} role="alert">{t.orders.error}</div>}
         {!failed && !orders && <p className={styles.muted} role="status">{t.orders.loading}</p>}
         {orders && (
