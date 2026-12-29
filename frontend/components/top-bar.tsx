@@ -10,7 +10,7 @@ const NAV = [
   { label: "Overview",   href: "/" },
   { label: "Chat",       href: "/chat" },
   { label: "Orders",     href: "/orders" },
-  { label: "Tickets",    href: "/tickets" },
+  { label: "Inbox",      href: "/tickets" },
   { label: "Monitoring", href: "/monitoring" },
   { label: "Analytics",  href: "/analytics" },
   { label: "Learning",   href: "/agent-refinements" },
@@ -28,8 +28,8 @@ export function TopBar() {
 
   const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light")
 
-  // The customer chat has its own header without the staff navigation
-  if (pathname.startsWith("/chat")) return null
+  // The customer chat and the inbox have their own headers
+  if (pathname.startsWith("/chat") || pathname.startsWith("/tickets")) return null
 
   return (
     <header className="ws-topbar">

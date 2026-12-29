@@ -53,7 +53,7 @@ export function timelineStep(status: string): number | null {
 }
 
 // The API stores UTC but omits the zone, which browsers would read as local time
-const asUtc = (value: string) => (/T[\d:.]+$/.test(value) ? `${value}Z` : value)
+export const asUtc = (value: string) => (/T[\d:.]+$/.test(value) ? `${value}Z` : value)
 
 export function toMessages(entries: HistoryEntry[]): ChatMessage[] {
   return entries.map((entry, index) => {
