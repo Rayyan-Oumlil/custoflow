@@ -259,26 +259,21 @@ async def chat(request: ChatRequest, http_request: Request):
         # Use customer_id from request if available, otherwise use existing or user_id
         initial_customer_id = request.customer_id if request.customer_id else (existing_customer_id if existing_customer_id else request.user_id)
         
-        # Create session if it doesn't exist
+        # The agents' own memory of the session, only used by the Gemini version
         try:
             await session_manager.get_service().create_session(
                 app_name=settings.app_name,
                 user_id=request.user_id,
                 session_id=session_id
             )
-            metrics.increment("sessions_started")
-            logger.info(f"New session created: {session_id}")
-            # Create metadata if new session (utilise Supabase si disponible)
-            # Use customer_id from request or existing context
-            session_metadata.create_session(session_id, request.user_id, customer_id=initial_customer_id)
-            logger.info(f"Created session with customer_id: {initial_customer_id}")
-        except Exception:
-            # Session may already exist, that's okay
-            pass
+        except Exception as e:
+            logger.debug(f"Agent session {session_id} not created: {e}")
         
         # Check if session is active (not closed) - MUST be done BEFORE processing message
-        from utils.supabase_client import SUPABASE_ENABLED, get_session
-        session_data = get_session(session_id)
+        session_data = supabase_client.get_session(session_id)
+        if not session_data:
+            session_metadata.create_session(session_id, request.user_id, customer_id=initial_customer_id)
+            metrics.increment("sessions_started")
         if session_data and session_data.get("is_active") is False:
             logger.info(f"Session {session_id} is closed, rejecting message from customer")
             # Store user message but don't process
@@ -302,13 +297,18 @@ async def chat(request: ChatRequest, http_request: Request):
         if not waiting_for_person and not daily_limiter.is_allowed("everyone")[0]:
             raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
 
-        # Stored before the AI answers, so a reload or a failure never loses what the customer wrote
-        conversation_history.add_message(
-            user_id=request.user_id,
-            session_id=session_id,
-            role="user",
-            content=sanitized_message
-        )
+        # Stored before the AI answers, so a reload or a failure never loses what the customer wrote.
+        # Already there when the customer retries a message whose answer failed.
+        is_retry = bool(history) and history[-1].get("role") == "user" and history[-1].get("content") == sanitized_message
+        if is_retry:
+            history = history[:-1]
+        else:
+            conversation_history.add_message(
+                user_id=request.user_id,
+                session_id=session_id,
+                role="user",
+                content=sanitized_message
+            )
         # Local sentiment/urgency triage for operators (no API call)
         try:
             from utils import sentiment_signals
@@ -683,12 +683,12 @@ async def chat(request: ChatRequest, http_request: Request):
                 # Return both response text and detected agent
                 return response_text, detected_agent
         
-            # Execute with 30 second timeout (increased for complex multi-part questions)
             result = await with_timeout(
                 get_response(),
                 timeout_seconds=settings.chat_timeout_seconds,
-                default_response=("I apologize, but the request took too long to process. Please try again with a simpler question or break it into multiple questions.", None)
             )
+            if result is None:
+                raise HTTPException(status_code=504, detail="The assistant took too long to answer. Try again.")
             
             # Handle both tuple (response, agent) and string (fallback) responses
             if isinstance(result, tuple):

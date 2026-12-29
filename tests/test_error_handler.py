@@ -4,6 +4,7 @@ Tests error handling, timeouts, and user-friendly error messages.
 """
 import pytest
 import asyncio
+from fastapi import HTTPException
 from utils.error_handler import APIError, handle_api_errors, with_timeout, get_user_friendly_error
 
 
@@ -144,3 +145,21 @@ def test_get_user_friendly_error_empty():
     assert len(message) > 0  # Should return default message
 
 
+
+
+@pytest.mark.asyncio
+async def test_ai_plan_limit_is_told_to_the_client():
+    """When the Claude plan itself is used up, the client gets a 429 it can explain, not a 500."""
+    from claude_agent_sdk import ResultMessage
+    from utils.claude_llm import result_text
+
+    @handle_api_errors
+    async def chat():
+        return result_text(ResultMessage(
+            subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1,
+            session_id="s", result="You've hit your 5-hour limit", api_error_status=429))
+
+    with pytest.raises(HTTPException) as refused:
+        await chat()
+    assert refused.value.status_code == 429
+    assert refused.value.detail.startswith("This demo")

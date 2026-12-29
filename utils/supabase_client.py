@@ -268,15 +268,15 @@ def get_messages(user_id: str, session_id: Optional[str] = None, limit: int = 10
     if session_id:
         # Search ONLY by session_id - user_id is ignored
         query = supabase.table("messages").select("*").eq("session_id", session_id)
-        result = query.order("timestamp", desc=False).limit(limit).execute()
-        messages = result.data or []
+        result = query.order("timestamp", desc=True).order("id", desc=True).limit(limit).execute()
+        messages = (result.data or [])[::-1]  # the newest ones, oldest first
         print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for session_id={session_id} (user_id ignored)")
         return messages
     else:
         # If no session_id, filter by user_id only
         query = supabase.table("messages").select("*").eq("user_id", user_id)
-        result = query.order("timestamp", desc=False).limit(limit).execute()
-        messages = result.data or []
+        result = query.order("timestamp", desc=True).order("id", desc=True).limit(limit).execute()
+        messages = (result.data or [])[::-1]  # the newest ones, oldest first
         print(f"[SUPABASE] Retrieved {len(messages)} messages from Supabase for user_id={user_id}")
         return messages
 

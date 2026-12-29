@@ -89,6 +89,8 @@ def test_without_a_workspace_the_database_returns_nothing():
 def test_the_message_is_kept_when_the_ai_fails(client, replies, monkeypatch):
     from agents import claude_agent
 
+    working = claude_agent.run_claude
+
     async def fail(*args):
         raise RuntimeError("model down")
 
@@ -98,6 +100,11 @@ def test_the_message_is_kept_when_the_ai_fails(client, replies, monkeypatch):
         "message": "do not lose this", "user_id": "user_cust_001", "session_id": "session_maya_track"})
     assert reply.status_code == 500
     assert texts(client, headers)[-1] == "do not lose this"
+
+    monkeypatch.setattr(claude_agent, "run_claude", working)
+    chat(client, headers, "do not lose this")
+    assert texts(client, headers)[-2:] == ["do not lose this", "Canned reply"]
+    assert texts(client, headers).count("do not lose this") == 1
 
 
 def test_the_ai_keeps_helping_until_a_person_replies(client, replies, monkeypatch):
@@ -156,3 +163,20 @@ def test_cancelling_a_request_keeps_the_chat_open(client, replies):
     daniel = next(t for t in supabase_client.get_tickets() if t["customer_id"] == "cust_002")
     assert cancel_ticket(daniel["ticket_id"])["status"] == "success"
     assert supabase_client.get_session(daniel["session_id"])["is_active"] is True
+
+
+def test_a_long_chat_shows_its_newest_messages(client):
+    headers = visitor()
+    client.get("/orders", headers=headers)
+    set_workspace(headers["X-Visitor-Id"])
+    for number in range(55):
+        supabase_client.add_message("user_cust_001", "session_maya_track", "user", f"message {number}")
+    shown = texts(client, headers)
+    assert len(shown) == 50 and shown[-1] == "message 54"
+
+
+def test_writing_in_an_existing_chat_keeps_its_name(client, replies):
+    headers = visitor()
+    chat(client, headers, "Hello again")
+    sessions = client.get("/sessions/by-customer/cust_001", headers=headers).json()
+    assert "Maya Tremblay · Where are my headphones?" in [s["name"] for s in sessions]

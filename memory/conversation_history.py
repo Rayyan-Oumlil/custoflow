@@ -127,6 +127,7 @@ class ConversationHistory:
                 formatted = []
                 for msg in result:
                     formatted_msg = {
+                        "id": msg.get("id"),
                         "timestamp": msg.get("timestamp"),
                         "session_id": msg.get("session_id"),
                         "role": msg.get("role"),

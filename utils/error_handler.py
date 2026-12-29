@@ -10,7 +10,11 @@ from functools import wraps
 
 from fastapi import HTTPException
 
+from utils.claude_llm import AiLimitReached
+
 logger = logging.getLogger(__name__)
+
+AI_LIMIT_MESSAGE = "This demo's AI is at its limit for now. Try again in a few hours."
 
 
 class APIError(Exception):
@@ -43,6 +47,9 @@ def handle_api_errors(func):
             return await func(*args, **kwargs)
         except HTTPException:
             raise  # already the answer the client should get (400, 429...)
+        except AiLimitReached as e:
+            logger.error(f"AI plan limit reached: {e}")
+            raise HTTPException(status_code=429, detail=AI_LIMIT_MESSAGE) from e
         except APIError as e:
             logger.error(f"API Error: {e.message}", exc_info=True)
             raise

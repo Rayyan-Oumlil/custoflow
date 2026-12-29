@@ -28,7 +28,13 @@ def locked_options(**overrides) -> ClaudeAgentOptions:
     return ClaudeAgentOptions(**{**options, **overrides})
 
 
+class AiLimitReached(RuntimeError):
+    """The Claude plan is used up for now. Retrying at once cannot help."""
+
+
 def result_text(event: ResultMessage) -> str:
+    if event.is_error and event.api_error_status == 429:
+        raise AiLimitReached(event.result)
     if event.is_error or not event.result:
         raise RuntimeError(f"Claude request failed ({event.subtype}): {event.result}")
     return event.result
