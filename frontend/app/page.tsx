@@ -1,8 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Inter, Space_Grotesk } from "next/font/google"
-import { FlowDemo } from "./flow-demo"
-import { Spotlight } from "./spotlight"
 import styles from "./landing.module.css"
 
 const body = Inter({ subsets: ["latin"], variable: "--chat-body" })
@@ -15,9 +13,17 @@ export const metadata: Metadata = {
 
 const QUESTIONS = ["Where's my order?", "I was charged twice", "Can I return this?", "Change my address", "Get me a human"]
 
+const WIRES = [
+  "M330 110 C420 110 420 70 500 70",
+  "M760 80 C850 80 850 120 920 120",
+  "M630 120 C630 220 500 220 470 270",
+  "M620 332 C634 336 646 336 660 334",
+  "M850 338 C880 336 900 328 930 322",
+]
+
 export default function LandingPage() {
   return (
-    <Spotlight className={`${styles.page} ${body.variable} ${display.variable}`}>
+    <div className={`${styles.page} ${body.variable} ${display.variable}`}>
       <header className={styles.nav}>
         <div className={styles.brand}><span aria-hidden="true">C</span>CustoFlow</div>
         <nav aria-label="Staff pages">
@@ -28,7 +34,7 @@ export default function LandingPage() {
       </header>
 
       <div className={styles.hero}>
-        <h1><span>Support that</span> <em>flows.</em></h1>
+        <h1>Support that <em>flows.</em></h1>
         <p>One message in. The right agent answers, checks the order, and calls a person when it should.</p>
         <div className={styles.actions}>
           <Link href="/chat" className={styles.primary}>Try it as a customer →</Link>
@@ -36,7 +42,22 @@ export default function LandingPage() {
         </div>
       </div>
 
-      <FlowDemo />
+      <div className={styles.stage}>
+        <svg viewBox="0 0 1248 430" preserveAspectRatio="none" aria-hidden="true">
+          {WIRES.map((path) => <path key={path} d={path} />)}
+        </svg>
+        <ol aria-label="How a message is handled">
+          <li className={styles.white}><span>Maya, just now</span><strong>Where are my headphones??</strong></li>
+          <li><span>Orchestrator</span><strong>That&apos;s an order question.</strong></li>
+          <li className={styles.lime}>
+            <span>Order agent · #48213</span><strong>On its way.</strong><small>Sony WH-1000XM5</small>
+            <b aria-hidden="true"><i /><i /><i /><i /></b>
+          </li>
+          <li className={styles.pink}><span>Sentiment agent</span><strong>Sounds worried. Keep an eye on it.</strong></li>
+          <li className={styles.pink}><span>Escalation</span><strong>Opens a ticket.</strong></li>
+          <li className={styles.white}><span>Your team</span><strong>Jumps in with the whole story.</strong></li>
+        </ol>
+      </div>
 
       <div className={styles.ticker} aria-hidden="true">
         <div>
@@ -47,18 +68,18 @@ export default function LandingPage() {
       </div>
 
       <div className={styles.sides}>
-        <Link href="/chat" className={styles.side}>
+        <section className={styles.side}>
           <h2>For the customer: an answer.</h2>
           <p>Type like you&apos;d text a friend.</p>
           <span className={styles.mine}>Can I still change the address?</span>
-          <span className={styles.theirs}>It hasn&apos;t shipped yet, so yes. The team will confirm it.</span>
-        </Link>
-        <Link href="/tickets" className={`${styles.side} ${styles.team}`}>
+          <span className={styles.theirs}>Yes. It hasn&apos;t shipped yet.</span>
+        </section>
+        <section className={`${styles.side} ${styles.team}`}>
           <h2>For the team: no digging.</h2>
           <p>Urgent first, with the order attached.</p>
           <span className={styles.ticket}><b>Liam Gagnon</b>Monitor still not here<i data-tone="urgent">Urgent</i></span>
-          <span className={styles.ticket}><b>Daniel Okafor</b>New delivery address<i data-tone="high">High</i></span>
-        </Link>
+          <span className={styles.ticket}><b>Daniel Okafor</b>New delivery address<i>High</i></span>
+        </section>
       </div>
 
       <footer className={styles.end}>
@@ -66,6 +87,6 @@ export default function LandingPage() {
         <Link href="/chat" className={styles.primary}>Open the chat →</Link>
         <small>A live demo with made-up customers. No sign-up.</small>
       </footer>
-    </Spotlight>
+    </div>
   )
 }
