@@ -9,7 +9,7 @@ import styles from "./inbox.module.css"
 
 const NAV = [
   { label: "Inbox", href: "/tickets" },
-  { label: "Overview", href: "/" },
+  { label: "Overview", href: "/overview" },
   { label: "Orders", href: "/orders" },
   { label: "Monitoring", href: "/monitoring" },
   { label: "Analytics", href: "/analytics" },
@@ -84,6 +84,9 @@ export default function InboxPage() {
         </aside>
 
         <main className={styles.thread}>
+          {inbox.demo && (
+            <div className={styles.note} role="status">Demo: your changes stay on your screen and reset when you refresh.</div>
+          )}
           {inbox.loadError && <div className={styles.banner} role="alert">{inbox.loadError}</div>}
           {!selected ? (
             <div className={styles.empty}>

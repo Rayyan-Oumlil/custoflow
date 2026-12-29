@@ -32,9 +32,10 @@ export function age(createdAt: string, now: number): string {
   return `${Math.floor(minutes / 1440)} d`
 }
 
-export function writeError(error: unknown): string {
-  const refused = error instanceof Error && /API error \((401|403)\)/.test(error.message)
-  return refused
-    ? "This public demo is read-only, so nothing was changed."
-    : "That didn't save. Try again."
+export function isRefusal(error: unknown): boolean {
+  return error instanceof Error && /API error \((401|403)\)/.test(error.message)
+}
+
+export function withStatuses(tickets: InboxTicket[], statuses: Record<string, string>): InboxTicket[] {
+  return tickets.map((ticket) => (statuses[ticket.ticket_id] ? { ...ticket, status: statuses[ticket.ticket_id] } : ticket))
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { apiClient } from "@/lib/api-client"
-import { findOrderId, ownOrder, toMessages, type ChatMessage, type CustomerOrder, type HistoryEntry } from "@/lib/chat"
-import { writeError, type InboxTicket } from "@/lib/inbox"
+import { findOrderId, localMessage, ownOrder, toMessages, type ChatMessage, type CustomerOrder, type HistoryEntry } from "@/lib/chat"
+import { isRefusal, withStatuses, type InboxTicket } from "@/lib/inbox"
 
 const QUEUE_POLL_MS = 15_000
 const THREAD_POLL_MS = 3000
@@ -16,6 +16,9 @@ export function useInbox() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [demo, setDemo] = useState(false)
+  const [localStatuses, setLocalStatuses] = useState<Record<string, string>>({})
+  const [localReplies, setLocalReplies] = useState<Record<string, ChatMessage[]>>({})
   const activeId = useRef<string | null>(null)
 
   const loadQueue = useCallback(async () => {
@@ -43,7 +46,8 @@ export function useInbox() {
     return () => clearInterval(poll)
   }, [loadQueue])
 
-  const selected = tickets?.find((ticket) => ticket.ticket_id === selectedId) ?? null
+  const shown = tickets && withStatuses(tickets, localStatuses)
+  const selected = shown?.find((ticket) => ticket.ticket_id === selectedId) ?? null
   const userId = selected?.user_id
   const sessionId = selected?.session_id
 
@@ -98,7 +102,8 @@ export function useInbox() {
     setSelectedId(id)
   }
 
-  const save = async (action: () => Promise<unknown>) => {
+  // A public visitor's change is refused by the server, so it is kept on their screen only
+  const save = async (action: () => Promise<unknown>, keepLocally: () => void) => {
     setSaving(true)
     setActionError(null)
     try {
@@ -106,18 +111,35 @@ export function useInbox() {
       await Promise.all([loadQueue(), loadThread()])
       return true
     } catch (error: unknown) {
-      setActionError(writeError(error))
+      if (isRefusal(error)) {
+        keepLocally()
+        setDemo(true)
+        return true
+      }
+      setActionError("That didn't save. Try again.")
       return false
     } finally {
       setSaving(false)
     }
   }
 
-  const reply = (text: string) =>
-    save(() => apiClient.post(`/tickets/${selectedId}/message`, { message: text }))
+  const reply = async (text: string) => {
+    const id = selectedId
+    if (!id) return false
+    return save(
+      () => apiClient.post(`/tickets/${id}/message`, { message: text }),
+      () => setLocalReplies((all) => ({ ...all, [id]: [...(all[id] ?? []), { ...localMessage("assistant", text), human: true }] })))
+  }
 
-  const setStatus = (status: "resolved" | "open") =>
-    save(() => apiClient.put(`/tickets/${selectedId}/status`, { status }))
+  const setStatus = async (status: "resolved" | "open") => {
+    const id = selectedId
+    if (!id) return false
+    return save(
+      () => apiClient.put(`/tickets/${id}/status`, { status }),
+      () => setLocalStatuses((all) => ({ ...all, [id]: status })))
+  }
 
-  return { tickets, names, selected, messages, order, summary, loadError, actionError, saving, select, reply, setStatus }
+  const thread = messages && [...messages, ...(localReplies[selectedId ?? ""] ?? [])]
+
+  return { tickets: shown, names, selected, messages: thread, order, summary, loadError, actionError, demo, saving, select, reply, setStatus }
 }

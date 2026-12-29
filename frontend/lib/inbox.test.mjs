@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { age, queueFor, writeError } from "./inbox.ts"
+import { age, isRefusal, queueFor, withStatuses } from "./inbox.ts"
 
 const ticket = (id, status, priority, created_at) => ({ ticket_id: id, status, priority, created_at, issue: "x" })
 
@@ -24,7 +24,16 @@ test("age treats server times as UTC", () => {
   assert.equal(age("2026-12-29T09:00:30", now), "now")
 })
 
-test("writeError explains a read-only refusal", () => {
-  assert.match(writeError(new Error('API error (401): {"detail":"x"}')), /read-only/)
-  assert.match(writeError(new Error("Network error")), /Try again/)
+test("isRefusal is true only when the server refuses the change", () => {
+  assert.equal(isRefusal(new Error('API error (401): {"detail":"x"}')), true)
+  assert.equal(isRefusal(new Error("API error (403): x")), true)
+  assert.equal(isRefusal(new Error("API error (500): x")), false)
+  assert.equal(isRefusal(new Error("Network error")), false)
+})
+
+test("withStatuses overlays a visitor's changes without touching the server data", () => {
+  const list = [ticket("a", "open", "high", "2026-12-29T09:00:00")]
+  assert.equal(withStatuses(list, { a: "resolved" })[0].status, "resolved")
+  assert.equal(withStatuses(list, {})[0].status, "open")
+  assert.equal(list[0].status, "open")
 })
