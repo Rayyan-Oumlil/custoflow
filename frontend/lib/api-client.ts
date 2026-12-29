@@ -40,6 +40,9 @@ async function safeFetch<T>(
       return response.json()
     } catch (error) {
       lastError = error as Error
+
+      // A refused request will be refused again
+      if (/^API error \(4(?!29)/.test(lastError.message)) throw error
       
       // Network errors - retry with exponential backoff
       if (error instanceof TypeError && error.message === "Failed to fetch") {
