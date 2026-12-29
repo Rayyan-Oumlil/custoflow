@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store"
 import { DEMO_MODE } from "@/lib/mock-data"
 
 const NAV = [
-  { label: "Overview",   href: "/" },
+  { label: "Overview",   href: "/overview" },
   { label: "Chat",       href: "/chat" },
   { label: "Orders",     href: "/orders" },
   { label: "Inbox",      href: "/tickets" },
@@ -28,8 +28,8 @@ export function TopBar() {
 
   const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light")
 
-  // The customer chat and the inbox have their own headers
-  if (pathname.startsWith("/chat") || pathname.startsWith("/tickets")) return null
+  // The front page, the customer chat and the inbox have their own headers
+  if (pathname === "/" || pathname.startsWith("/chat") || pathname.startsWith("/tickets")) return null
 
   return (
     <header className="ws-topbar">
@@ -42,7 +42,7 @@ export function TopBar() {
       {/* Nav pills */}
       <nav className="ws-nav">
         {NAV.map(({ label, href }) => {
-          const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href)
+          const isActive = pathname.startsWith(href)
           return (
             <Link key={href} href={href} className={isActive ? "active" : ""}>
               {label}

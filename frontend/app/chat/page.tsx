@@ -66,7 +66,7 @@ export default function ChatPage() {
             <button type="button" className={`${styles.ghost} ${styles.signOut}`} onClick={chat.signOut}>Sign out</button>
           </>
         )}
-        <Link href="/" className={styles.ghost}>Staff view</Link>
+        <Link href="/tickets" className={styles.ghost}>Staff view</Link>
       </header>
 
       {!chat.customerId ? <Gate onSubmit={chat.signIn} /> : (

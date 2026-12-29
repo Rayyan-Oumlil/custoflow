@@ -78,6 +78,7 @@ export function Gate({ onSubmit }: { onSubmit: (id: string) => void }) {
         aria-invalid={Boolean(error)} onChange={(event) => { setValue(event.target.value); setError("") }} />
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <button type="submit" className={styles.primary} disabled={!value.trim()}>Start chatting</button>
+      <button type="button" className={styles.secondary} onClick={() => onSubmit("cust_001")}>Use the demo customer</button>
     </form>
   )
 }
