@@ -61,7 +61,7 @@ export default function DashboardPage() {
   }, [])
 
   const stats = totals ? [
-    { label: "Messages handled", tone: "indigo", value: totals.total_messages },
+    { label: "Messages handled", tone: "brand", value: totals.total_messages },
     { label: "Open requests", tone: "lime", value: totals.open_tickets },
     { label: "Resolved requests", tone: "plain", value: totals.resolved_tickets },
     { label: "Average reply time", tone: "ink", value: `${totals.avg_response_time.toFixed(1)} s` },

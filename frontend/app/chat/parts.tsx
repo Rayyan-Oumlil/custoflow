@@ -41,7 +41,7 @@ export function OrderCard({ order }: { order: CustomerOrder }) {
 
 export function Start({ onPick }: { onPick: (text: string) => void }) {
   const tiles = [
-    { label: "Track my order", hint: "See where it is", text: "Where is my order?", tone: styles.tileIndigo },
+    { label: "Track my order", hint: "See where it is", text: "Where is my order?", tone: styles.tileBrand },
     { label: "Start a return", hint: "Tell us what's wrong", text: "I'd like to start a return.", tone: styles.tileLime },
     { label: "Change address", hint: "Before it ships", text: "I need to change my delivery address.", tone: styles.tileWhite },
     { label: "Talk to a person", hint: "We'll pass it to the team", text: "I'd like to talk to a person.", tone: styles.tileInk },

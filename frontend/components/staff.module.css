@@ -6,7 +6,7 @@
 .page p { margin: 0; }
 .page a { color: inherit; }
 .page button { font: inherit; cursor: pointer; }
-.page main :focus-visible { outline: 3px solid #4a36f5; outline-offset: 2px; }
+.page main :focus-visible { outline: 3px solid #0f6b4f; outline-offset: 2px; }
 .muted { color: #51566b; }
 .banner { padding: 10px 16px; border-radius: 12px; background: #ffeccc; color: #7a4a00; font-weight: 600; }
 .box { min-width: 0; padding: 20px; border-radius: 20px; background: #fff; border: 1px solid #e2e3ec; display: flex; flex-direction: column; gap: 14px; }
@@ -14,35 +14,35 @@
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .stat { gap: 2px; border: 0; }
 .stat strong { font-size: 40px; }
-.stat[data-tone="indigo"] { background: #4a36f5; color: #fff; }
+.stat[data-tone="brand"] { background: #0f6b4f; color: #fff; }
 .stat[data-tone="lime"] { background: #c8f53c; }
 .stat[data-tone="ink"] { background: #0e0f14; color: #fff; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
 
 .chart { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; height: 160px; margin: 0; padding: 0; list-style: none; }
 .chart li { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px; font-weight: 600; }
-.chart i { width: 100%; max-width: 48px; border-radius: 8px 8px 2px 2px; background: #4a36f5; }
+.chart i { width: 100%; max-width: 48px; border-radius: 8px 8px 2px 2px; background: #0f6b4f; }
 
 .bars { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .bars li { display: grid; grid-template-columns: 110px 1fr 28px; align-items: center; gap: 10px; text-transform: capitalize; }
 .bars span:last-child { text-align: right; font-weight: 700; }
 .track { height: 12px; border-radius: 99px; background: #ecedf3; overflow: hidden; }
-.track i { display: block; height: 100%; border-radius: 99px; background: #4a36f5; }
+.track i { display: block; height: 100%; border-radius: 99px; background: #0f6b4f; }
 .bars li[data-tone="urgent"] .track i { background: #e11d48; }
 .bars li[data-tone="high"] .track i, .bars li[data-tone="delivering"] .track i { background: #f59e0b; }
-.bars li[data-tone="delivered"] .track i { background: #16a34a; }
+.bars li[data-tone="delivered"] .track i { background: #94c11f; }
 .bars li[data-tone="cancelled"] .track i { background: #8b90a3; }
 
 .page a.row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 0; border-top: 1px solid #e2e3ec; text-decoration: none; }
-.badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; text-transform: capitalize; white-space: nowrap; background: #e4e1ff; color: #2c1db3; }
+.badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; text-transform: capitalize; white-space: nowrap; background: #dcefe4; color: #0b4a36; }
 .badge[data-tone="urgent"] { background: #ffe1e7; color: #a80f36; }
 .badge[data-tone="high"], .badge[data-tone="delivering"], .badge[data-tone="shipped"] { background: #ffeccc; color: #7a4a00; }
-.badge[data-tone="delivered"] { background: #d9f5df; color: #0f6b2c; }
+.badge[data-tone="delivered"] { background: #c8f53c; color: #0e0f14; }
 .badge[data-tone="cancelled"] { background: #ecedf3; color: #51566b; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .filters button { min-height: 44px; padding: 0 16px; border-radius: 99px; border: 1px solid #c9cbda; background: #fff; color: inherit; font-weight: 700; font-size: 12px; text-transform: capitalize; }
-.filters button[aria-pressed="true"] { border-color: #4a36f5; background: #4a36f5; color: #fff; }
+.filters button[aria-pressed="true"] { border-color: #0f6b4f; background: #0f6b4f; color: #fff; }
 .orders { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .orders li { display: grid; grid-template-columns: 90px 1fr 2fr 100px 120px; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid #e2e3ec; }
 .orders li:first-child { border-top: 0; }
