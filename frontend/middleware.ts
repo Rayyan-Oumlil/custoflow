@@ -16,8 +16,10 @@ export function middleware(request: NextRequest) {
   }
   if (!isApi) return NextResponse.next()
 
-  // Never forward to the API (and hand it our keys) without a password in front
-  if (!SITE_PASSWORD || !API_ORIGIN || !API_ACCESS_KEY) {
+  // Never forward to the API (and hand it our keys) without a password in front,
+  // unless PUBLIC_API_PROXY=true says anyone may use it
+  const isAllowed = SITE_PASSWORD || process.env.PUBLIC_API_PROXY === "true"
+  if (!isAllowed || !API_ORIGIN || !API_ACCESS_KEY) {
     return new NextResponse("API proxy is not configured", { status: 503 })
   }
   const headers = new Headers(request.headers)
