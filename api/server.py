@@ -17,7 +17,7 @@ from google.adk.runners import Runner
 from observability.logging_config import setup_logging, get_logger, get_logging_plugin
 from observability.metrics import metrics
 from utils.validation import validate_message, sanitize_message, validate_user_id, validate_customer_id
-from utils.rate_limiter import rate_limiter
+from utils.rate_limiter import RateLimiter, rate_limiter
 from utils.error_handler import handle_api_errors, with_timeout, get_user_friendly_error
 from utils.analytics import analytics
 from utils.multilingual import detect_language, get_greeting, get_error_message
@@ -28,6 +28,10 @@ from utils.auto_improver import start_auto_improvements, run_improvements_now
 # Setup logging
 setup_logging()
 logger = get_logger(__name__)
+
+# One shared daily cap across all visitors: this demo spends the owner's AI plan
+daily_limiter = RateLimiter(max_requests=int(os.getenv("CHAT_DAILY_LIMIT", "500")), window_seconds=86400)
+DAILY_LIMIT_MESSAGE = "This demo reached its daily limit. Try again tomorrow."
 
 # Start auto-improvement scheduler (runs daily at 2 AM)
 try:
@@ -216,6 +220,8 @@ async def chat(request: ChatRequest, http_request: Request):
         is_allowed, rate_error = rate_limiter.is_allowed(rate_limit_id)
         if not is_allowed:
             raise HTTPException(status_code=429, detail=rate_error)
+        if not daily_limiter.is_allowed("everyone")[0]:
+            raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
         
         # Sanitize message
         sanitized_message = sanitize_message(request.message)
@@ -2911,6 +2917,8 @@ async def analyze_document_endpoint(
         "error_message": "..." (if error)
     }
     """
+    if not daily_limiter.is_allowed("everyone")[0]:
+        raise HTTPException(status_code=429, detail=DAILY_LIMIT_MESSAGE)
     try:
         from tools.document_analysis_tool import analyze_document
         

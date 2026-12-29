@@ -8,6 +8,8 @@ import logging
 import asyncio
 from functools import wraps
 
+from fastapi import HTTPException
+
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +41,8 @@ def handle_api_errors(func):
     async def wrapper(*args, **kwargs):
         try:
             return await func(*args, **kwargs)
+        except HTTPException:
+            raise  # already the answer the client should get (400, 429...)
         except APIError as e:
             logger.error(f"API Error: {e.message}", exc_info=True)
             raise
