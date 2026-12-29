@@ -25,7 +25,9 @@ export function middleware(request: NextRequest) {
   const headers = new Headers(request.headers)
   headers.delete("authorization")
   headers.set("x-access-key", API_ACCESS_KEY)
-  if (API_ADMIN_KEY) headers.set("x-admin-key", API_ADMIN_KEY)
+  // Anonymous visitors may read the staff pages, but only a password holder may change anything
+  const isRead = request.method === "GET" || request.method === "HEAD"
+  if (API_ADMIN_KEY && (SITE_PASSWORD || isRead)) headers.set("x-admin-key", API_ADMIN_KEY)
   const target = new URL(API_ORIGIN.replace(/\/$/, "") + pathname.slice("/backend".length) + search)
   return NextResponse.rewrite(target, { request: { headers } })
 }

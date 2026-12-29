@@ -5,6 +5,7 @@ from agents import claude_agent
 from agents.order_agent import order_agent
 from agents.orchestrator_agent import orchestrator_agent
 from tools.order_tool import get_customer_orders, lookup_order
+from utils.request_context import clear_request_context, set_request_context
 
 
 def test_every_adk_tool_is_exposed():
@@ -28,3 +29,13 @@ def test_customer_text_cannot_reach_the_machine():
 def test_model_cannot_choose_the_customer():
     assert claude_agent._schema(get_customer_orders)["properties"] == {}
     assert claude_agent._schema(lookup_order)["required"] == ["order_id"]
+
+
+def test_prompts_state_the_signed_in_customer():
+    set_request_context("s1", "u1", "cust_001")
+    try:
+        options = claude_agent._options()
+    finally:
+        clear_request_context()
+    prompts = [options.system_prompt, *(agent.prompt for agent in options.agents.values())]
+    assert all("signed in as cust_001" in prompt for prompt in prompts)
