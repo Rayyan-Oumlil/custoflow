@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { conversationTitle, findOrderId, shortDate, type ChatMessage } from "@/lib/chat"
+import { customerName } from "@/lib/demo-customers"
 import { Gate, OrderCard, Start } from "./parts"
 import { useChat } from "./use-chat"
 import styles from "./chat.module.css"
@@ -57,13 +58,15 @@ export default function ChatPage() {
         <div className={styles.mark} aria-hidden="true">C</div>
         <div className={styles.brand}>
           <strong>CustoFlow</strong>
-          <small data-online={chat.online}>{chat.online ? "Here to help" : "Offline"}</small>
+          <small data-online={chat.online}>
+            {!chat.online ? "Offline" : chat.customerId ? `Signed in as ${customerName(chat.customerId)}` : "Here to help"}
+          </small>
         </div>
         {chat.customerId && (
           <>
             <button type="button" className={`${styles.ghost} ${styles.historyToggle}`} aria-expanded={showHistory}
               onClick={() => setShowHistory(!showHistory)}>Chats</button>
-            <button type="button" className={`${styles.ghost} ${styles.signOut}`} onClick={chat.signOut}>Sign out</button>
+            <button type="button" className={`${styles.ghost} ${styles.signOut}`} onClick={chat.signOut}>Switch customer</button>
           </>
         )}
         <Link href="/tickets" className={styles.ghost}>Staff view</Link>
@@ -80,7 +83,7 @@ export default function ChatPage() {
                 <small>{c.created_at && shortDate(c.created_at)}{c.is_active === false && " · Closed"}</small>
               </button>
             ))}
-            <button type="button" className={`${styles.secondary} ${styles.drawerSignOut}`} onClick={chat.signOut}>Sign out</button>
+            <button type="button" className={`${styles.secondary} ${styles.drawerSignOut}`} onClick={chat.signOut}>Switch customer</button>
           </nav>
 
           <div className={styles.main}>

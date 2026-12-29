@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { age, isRefusal, namesFromSessions, queueFor, withStatuses } from "./inbox.ts"
+import { age, isRefusal, namesFromSessions, countBy, queueFor, withStatuses } from "./inbox.ts"
 
 const ticket = (id, status, priority, created_at) => ({ ticket_id: id, status, priority, created_at, issue: "x" })
 
@@ -44,4 +44,8 @@ test("namesFromSessions reads the name in front of the session title", () => {
     { customer_id: "guest", name: "New chat" },
     { name: "Nobody · x" },
   ]), { cust_004: "Liam Gagnon" })
+})
+
+test("countBy counts values, largest first", () => {
+  assert.deepEqual(countBy(["high", "urgent", "high"]), [["high", 2], ["urgent", 1]])
 })

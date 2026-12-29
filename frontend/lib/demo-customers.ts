@@ -13,3 +13,5 @@ export const DEMO_CUSTOMERS: Record<string, string> = {
   cust_011: "Yuki Tanaka",
   cust_012: "Isabelle Roy",
 }
+
+export const customerName = (id: string | null | undefined): string => DEMO_CUSTOMERS[id ?? ""] ?? "Guest"

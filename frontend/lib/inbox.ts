@@ -46,3 +46,8 @@ export function namesFromSessions(sessions: { customer_id?: string; name?: strin
     .filter((session) => session.customer_id && session.name?.includes(" · "))
     .map((session) => [session.customer_id as string, (session.name as string).split(" · ")[0]]))
 }
+
+export function countBy(values: string[]): [string, number][] {
+  const counts = values.reduce<Record<string, number>>((all, value) => ({ ...all, [value]: (all[value] ?? 0) + 1 }), {})
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+}

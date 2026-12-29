@@ -1,5 +1,6 @@
 import type { CustomerOrder } from "@/lib/chat"
 import { isDone, type InboxTicket } from "@/lib/inbox"
+import { customerName } from "@/lib/demo-customers"
 import styles from "./inbox.module.css"
 
 function Fact({ label, value }: { label: string; value: React.ReactNode }) {
@@ -42,7 +43,7 @@ export function Details({ ticket, order, summary, otherRequests }: DetailsProps)
       )}
       <section className={styles.box}>
         <h2>Customer</h2>
-        <Fact label="ID" value={ticket.customer_id ?? "Unknown"} />
+        <Fact label="Name" value={customerName(ticket.customer_id)} />
         <Fact label="Other requests" value={otherRequests} />
       </section>
     </>

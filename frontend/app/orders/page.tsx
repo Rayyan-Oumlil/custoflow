@@ -59,7 +59,7 @@ export default function OrdersPage() {
                 {shown.map((order) => (
                   <li key={order.order_id}>
                     <strong>#{order.order_id}</strong>
-                    <span>{names[order.customer_id] ?? order.customer_id}</span>
+                    <span>{names[order.customer_id] ?? "Guest"}</span>
                     <span className={styles.muted}>
                       {order.items.map((item) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name)).join(", ")}
                     </span>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { age, isDone, queueFor, type InboxTicket, type QueueTab } from "@/lib/inbox"
+import { customerName } from "@/lib/demo-customers"
 import { StaffHeader } from "@/components/staff-header"
 import { Details } from "./details"
 import { useInbox } from "./use-inbox"
@@ -19,7 +20,7 @@ export default function InboxPage() {
     log.current?.scrollTo({ top: log.current.scrollHeight })
   }, [inbox.messages?.length, selected?.ticket_id])
 
-  const name = (ticket: InboxTicket) => inbox.names[ticket.customer_id ?? ""] ?? ticket.customer_id ?? "Unknown customer"
+  const name = (ticket: InboxTicket) => inbox.names[ticket.customer_id ?? ""] ?? customerName(ticket.customer_id)
   const queue = tickets ? queueFor(tickets, tab) : []
   const openCount = tickets ? queueFor(tickets, "open").length : 0
 

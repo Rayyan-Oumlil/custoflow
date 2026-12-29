@@ -1,5 +1,5 @@
-import { useState } from "react"
 import { TIMELINE, shortDate, timelineStep, type CustomerOrder } from "@/lib/chat"
+import { DEMO_CUSTOMERS } from "@/lib/demo-customers"
 import styles from "./chat.module.css"
 
 const HEADLINES: Record<string, string> = {
@@ -62,23 +62,17 @@ export function Start({ onPick }: { onPick: (text: string) => void }) {
 }
 
 export function Gate({ onSubmit }: { onSubmit: (id: string) => void }) {
-  const [value, setValue] = useState("")
-  const [error, setError] = useState("")
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault()
-    const id = value.trim()
-    if (!/^cust[_-][0-9]{1,45}$/i.test(id)) return setError("Use the format cust_001.")
-    onSubmit(id.toLowerCase())
-  }
   return (
-    <form className={styles.gate} onSubmit={submit} noValidate>
+    <div className={styles.gate}>
       <h1>Hi there.<br />Who’s this?</h1>
-      <label htmlFor="customer-id">Customer ID</label>
-      <input id="customer-id" className={styles.input} value={value} placeholder="cust_001" autoFocus
-        aria-invalid={Boolean(error)} onChange={(event) => { setValue(event.target.value); setError("") }} />
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      <button type="submit" className={styles.primary} disabled={!value.trim()}>Start chatting</button>
-      <button type="button" className={styles.secondary} onClick={() => onSubmit("cust_001")}>Use the demo customer</button>
-    </form>
+      <p>Pick a customer to try the chat as them.</p>
+      <ul className={styles.people}>
+        {Object.entries(DEMO_CUSTOMERS).map(([id, name]) => (
+          <li key={id}>
+            <button type="button" className={styles.secondary} onClick={() => onSubmit(id)}>{name}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

@@ -82,7 +82,9 @@
 
 .gate { width: 100%; max-width: 400px; margin: auto; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
 .gate .input { flex: none; }
-.gate label { font-weight: 700; }
+.gate p { margin: 0; }
+.people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.people button { width: 100%; min-height: 48px; }
 .error { margin: 0; color: var(--danger); font-weight: 600; }
 
 @media (max-width: 760px) {
