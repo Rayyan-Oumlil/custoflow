@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { apiClient } from "@/lib/api-client"
-import { useStore } from "@/lib/store"
+import { ApiError, apiClient } from "@/lib/api-client"
 import {
-  currentOrderId, localMessage, mergeMessages, ownOrder, toMessages,
-  type ChatMessage, type CustomerOrder, type HistoryEntry,
+  currentOrderId, isSaved, lastId, ownOrder, toMessages,
+  type ChatMessage, type CustomerOrder, type HistoryEntry, type Outgoing,
 } from "@/lib/chat"
 
 export interface Conversation {
@@ -13,23 +12,43 @@ export interface Conversation {
   is_active?: boolean
 }
 
-interface ChatReply { response?: string; agent_used?: string }
+interface Place { customerId: string | null; sessionId: string | null }
 
 const POLL_MS = 3000
+const STORAGE_KEY = "custoflow_chat"
+const NOWHERE: Place = { customerId: null, sessionId: null }
+
+const reason = (error: unknown): Outgoing["error"] => {
+  if (!(error instanceof ApiError) || error.status !== 429) return "failed"
+  return error.detail.startsWith("This demo") ? "aiLimit" : "tooFast"
+}
 
 export function useChat() {
-  const { userId, customerId, sessionId, setSessionId, setCustomerId, initFromStorage, logout } = useStore()
+  const [place, setPlace] = useState<Place | null>(null) // null until the browser's storage is read
   const [conversations, setConversations] = useState<Conversation[]>([])
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [saved, setSaved] = useState<ChatMessage[]>([])
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null)
   const [order, setOrder] = useState<CustomerOrder | null>(null)
-  const [sending, setSending] = useState<string | null>(null)
-  const [failed, setFailed] = useState<Record<string, string>>({})
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<"list" | "thread" | null>(null)
   const [online, setOnline] = useState(true)
+  const [loading, setLoading] = useState(false)
   const activeSession = useRef<string | null>(null)
   const busy = useRef(false)
+  const { customerId, sessionId } = place ?? NOWHERE
 
-  useEffect(() => { initFromStorage() }, [initFromStorage])
+  const go = useCallback((next: Place) => {
+    activeSession.current = next.sessionId
+    setPlace(next)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  }, [])
+
+  useEffect(() => {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    const next: Place = stored ? JSON.parse(stored) : NOWHERE
+    activeSession.current = next.sessionId
+    setLoading(Boolean(next.sessionId))
+    setPlace(next)
+  }, [])
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
@@ -44,103 +63,110 @@ export function useChat() {
 
   useEffect(() => {
     if (!customerId) return
+    let current = true
     apiClient.get<Conversation[]>(`/sessions/by-customer/${encodeURIComponent(customerId)}`)
-      .then((list) => { setConversations(list); setLoadError(null) })
-      .catch(() => setLoadError("We couldn't load your past conversations."))
+      .then((list) => { if (current) setConversations(list) })
+      .catch(() => { if (current) setLoadError("list") })
+    return () => { current = false }
   }, [customerId])
 
-  const fetchHistory = useCallback(async () => {
-    if (!userId || !sessionId || busy.current) return
-    try {
-      const entries = await apiClient.get<HistoryEntry[]>(
-        `/history/${encodeURIComponent(userId)}?session_id=${encodeURIComponent(sessionId)}`, { retries: 0 })
-      // The customer may have switched conversations while this was in flight
-      if (activeSession.current !== sessionId) return
-      setMessages((current) => mergeMessages(current, toMessages(entries)))
-      setLoadError(null)
-    } catch {
-      setLoadError("We couldn't load this conversation. Retrying…")
+  const loadThread = useCallback(async (id: string) => {
+    const entries = await apiClient.get<HistoryEntry[]>(`/history/customer?session_id=${encodeURIComponent(id)}`)
+    // The customer may have switched conversations while this was in flight
+    if (activeSession.current === id) {
+      setSaved(toMessages(entries))
+      setLoading(false)
     }
-  }, [userId, sessionId])
+  }, [])
 
   useEffect(() => {
-    activeSession.current = sessionId
-    fetchHistory()
-    const poll = setInterval(fetchHistory, POLL_MS)
+    if (!sessionId) return
+    const refresh = () => {
+      if (document.hidden) return
+      loadThread(sessionId)
+        .then(() => setLoadError((error) => (error === "thread" ? null : error)))
+        .catch(() => setLoadError("thread"))
+    }
+    refresh()
+    const poll = setInterval(refresh, POLL_MS)
     return () => clearInterval(poll)
-  }, [sessionId, fetchHistory])
+  }, [sessionId, loadThread])
 
-  const orderId = currentOrderId(messages)
+  const orderId = currentOrderId(saved)
 
   useEffect(() => {
     setOrder(null)
     if (!orderId || !customerId) return
     let current = true
-    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`, { retries: 0 })
+    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`)
       .then((data) => { if (current) setOrder(ownOrder(data.order, customerId)) })
-      .catch(() => { if (current) setOrder(null) })
+      .catch(() => { if (current) setOrder(null) }) // the number was not one of this customer's orders
     return () => { current = false }
-  }, [orderId, customerId])
+  }, [orderId, customerId, saved.length])
 
   const open = (id: string | null) => {
     if (id === sessionId) return
-    activeSession.current = id
-    setMessages([])
-    setFailed({})
-    setSessionId(id)
+    setSaved([])
+    setOutgoing(null)
+    setLoading(Boolean(id))
+    go({ customerId, sessionId: id })
   }
 
-  const createConversation = async (): Promise<string> => {
-    const data = await apiClient.post<{ session_id: string }>("/sessions/create", { user_id: userId, customer_id: customerId })
-    activeSession.current = data.session_id
-    setConversations((list) => [{ session_id: data.session_id, created_at: new Date().toISOString() }, ...list])
-    setSessionId(data.session_id)
-    return data.session_id
+  const createConversation = async (name: string): Promise<string> => {
+    const { session_id } = await apiClient.post<{ session_id: string }>(
+      "/sessions/create", { user_id: `user_${customerId}`, customer_id: customerId, name })
+    setConversations((list) => [{ session_id, name, created_at: new Date().toISOString() }, ...list])
+    go({ customerId, sessionId: session_id })
+    return session_id
   }
 
-  const deliver = async (message: ChatMessage) => {
-    busy.current = true
-    setSending(message.content)
-    setFailed(({ [message.id]: _removed, ...rest }) => rest)
-    try {
-      const sid = sessionId || await createConversation()
-      const reply = await apiClient.post<ChatReply>(
-        "/chat", { user_id: userId, session_id: sid, message: message.content, customer_id: customerId }, { retries: 0 })
-      if (activeSession.current !== sid) return
-      if (!reply.response) throw new Error("empty reply")
-      setMessages((current) => [...current, localMessage("assistant", reply.response as string)])
-    } catch (error: unknown) {
-      const tooFast = error instanceof Error && error.message.includes("429")
-      setFailed((current) => ({
-        ...current,
-        [message.id]: tooFast ? "Too many messages. Wait a moment." : "Not sent.",
-      }))
-    } finally {
-      busy.current = false
-      setSending(null)
-    }
-  }
-
-  const send = (text: string) => {
-    if (!text.trim() || busy.current) return false
-    const message = localMessage("user", text.trim())
-    setMessages((current) => [...current, message])
-    deliver(message)
+  const send = (text: string): boolean => {
+    const message = text.trim()
+    if (!message || busy.current) return false
+    deliver({ text: message, after: lastId(saved) })
     return true
   }
 
-  const retry = (message: ChatMessage) => { if (!busy.current) deliver(message) }
-
-  const signOut = () => {
-    open(null)
-    setConversations([])
-    logout()
+  const deliver = async (next: Outgoing) => {
+    busy.current = true
+    setOutgoing({ text: next.text, after: next.after })
+    let id = sessionId
+    try {
+      id = id ?? await createConversation(next.text.slice(0, 60))
+      await apiClient.post("/chat", { user_id: `user_${customerId}`, session_id: id, message: next.text, customer_id: customerId })
+      await loadThread(id)
+      if (activeSession.current === id) setOutgoing(null)
+    } catch (error: unknown) {
+      if (activeSession.current === id) setOutgoing({ text: next.text, after: next.after, error: reason(error) })
+    } finally {
+      busy.current = false
+    }
   }
 
-  const closed = conversations.find((c) => c.session_id === sessionId)?.is_active === false
+  const retry = () => { if (outgoing && !busy.current) deliver(outgoing) }
+
+  const signIn = (id: string) => go({ customerId: id, sessionId: null })
+
+  const signOut = () => {
+    setSaved([])
+    setOutgoing(null)
+    setConversations([])
+    go(NOWHERE)
+  }
+
+  const messages: ChatMessage[] = outgoing && !isSaved(outgoing, saved)
+    ? [...saved, { id: "outgoing", role: "user", content: outgoing.text, human: false }]
+    : saved
+  const sending = outgoing && !outgoing.error ? outgoing.text : null
+  const last = messages.at(-1)
+  const personHere = saved.some((message) => message.human)
 
   return {
-    customerId, sessionId, conversations, messages, order, sending, failed, loadError, online, closed,
-    signIn: setCustomerId, signOut, open, send, retry,
+    ready: place !== null, customerId, sessionId, conversations, messages, order, sending, loading, loadError, online,
+    failed: outgoing?.error ?? null,
+    waiting: !outgoing && personHere && last?.role === "user",
+    handedOver: !outgoing && last?.agent === "escalation_agent",
+    closed: conversations.find((c) => c.session_id === sessionId)?.is_active === false,
+    signIn, signOut, open, send, retry,
   }
 }

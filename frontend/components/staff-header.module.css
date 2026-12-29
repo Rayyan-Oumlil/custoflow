@@ -7,12 +7,14 @@
 .header nav { display: flex; gap: 4px; margin-left: 12px; }
 .header nav a { padding: 0 14px; border-radius: 12px; }
 .header nav a[aria-current] { background: #0f6b4f; color: #fff; }
-.header .chat { margin-left: auto; padding: 0 16px; border-radius: 99px; background: #c8f53c; }
+.header .lang { margin-left: auto; min-width: 44px; min-height: 44px; font-weight: 700; border-radius: 12px; }
+.header .chat { padding: 0 16px; border-radius: 99px; background: #c8f53c; }
 
 @media (max-width: 640px) {
   .header { gap: 6px; padding: 8px 10px; }
-  .brand strong { display: none; }
   .header nav { margin-left: 0; gap: 0; }
-  .header nav a { padding: 0 8px; }
-  .header .chat { padding: 0 10px; font-size: 12px; }
+  .header { flex-wrap: wrap; }
+  .header nav { order: 1; width: 100%; justify-content: space-between; }
+  .header nav a { padding: 0 12px; }
+  .header .chat { font-size: 13px; }
 }

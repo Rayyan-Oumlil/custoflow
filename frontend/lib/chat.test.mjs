@@ -1,10 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-  conversationTitle, currentOrderId, findOrderId, mergeMessages, ownOrder, timelineStep, toMessages,
+  asUtc, conversationTopic, currentOrderId, findOrderId, isSaved, lastId, ownOrder, timelineStep, toMessages,
 } from "./chat.ts"
-
-const at = (s) => `2026-12-29T10:00:${s}Z`
 
 test("findOrderId returns the order a message leads with", () => {
   assert.equal(findOrderId("Your active order is 48213. Order #47102 was delivered."), "48213")
@@ -31,6 +29,7 @@ test("timelineStep maps statuses and has no step for cancelled or unknown", () =
   assert.equal(timelineStep("processing"), 0)
   assert.equal(timelineStep("shipped"), 1)
   assert.equal(timelineStep("delivering"), 2)
+  assert.equal(timelineStep("delivery_soon"), 2)
   assert.equal(timelineStep("delivered"), 3)
   assert.equal(timelineStep("cancelled"), null)
   assert.equal(timelineStep("lost"), null)
@@ -38,33 +37,32 @@ test("timelineStep maps statuses and has no step for cancelled or unknown", () =
 
 test("toMessages flags replies written by a person", () => {
   const [a, b] = toMessages([
-    { role: "assistant", content: "Hi", timestamp: at("01"), metadata: { agent: "order_agent" } },
-    { role: "assistant", content: "Alex here", timestamp: at("02"), metadata: { is_human_agent: true } },
+    { role: "assistant", content: "Hi", metadata: { agent: "order_agent" } },
+    { role: "assistant", content: "Alex here", metadata: { is_human_agent: true } },
   ])
   assert.equal(a.human, false)
   assert.equal(b.human, true)
 })
 
-test("toMessages reads server times without a zone as UTC", () => {
-  const [a] = toMessages([{ role: "user", content: "Hi", timestamp: "2026-12-29T02:27:12" }])
-  assert.equal(a.timestamp, "2026-12-29T02:27:12Z")
+test("asUtc adds the zone the server leaves out", () => {
+  assert.equal(asUtc("2026-12-29T02:27:12"), "2026-12-29T02:27:12Z")
+  assert.equal(asUtc("2026-12-29T02:27:12Z"), "2026-12-29T02:27:12Z")
 })
 
-test("mergeMessages drops a local copy once the server has it", () => {
-  const local = [{ id: "local_1", role: "user", content: "Hello", timestamp: at("01"), human: false }]
-  const server = [{ id: "s1", role: "user", content: "hello ", timestamp: at("04"), human: false }]
-  assert.deepEqual(mergeMessages(local, server).map((m) => m.id), ["s1"])
+test("isSaved finds the message once the server has it, not an older identical one", () => {
+  const saved = toMessages([{ id: 4, role: "user", content: "hello" }, { id: 5, role: "assistant", content: "Hi" }])
+  const outgoing = { text: "hello", after: lastId(saved) }
+  assert.equal(isSaved(outgoing, saved), false)
+  assert.equal(isSaved(outgoing, [...saved, ...toMessages([{ id: 6, role: "user", content: "hello " }])]), true)
 })
 
-test("mergeMessages keeps a repeated message that the server has not saved yet", () => {
-  const server = [{ id: "s1", role: "user", content: "hello", timestamp: at("00"), human: false }]
-  const local = [...server, { id: "local_2", role: "user", content: "hello", timestamp: at("40"), human: false }]
-  assert.deepEqual(mergeMessages(local, server).map((m) => m.id), ["s1", "local_2"])
+test("lastId is 0 for an empty conversation", () => {
+  assert.equal(lastId([]), 0)
 })
 
-test("conversationTitle never shows a session id", () => {
-  assert.equal(conversationTitle("Where is my order", at("00")), "Where is my order")
-  assert.equal(conversationTitle("Maya Tremblay · Charger warranty", at("00")), "Charger warranty")
-  assert.match(conversationTitle("Session ab12cd34", at("00")), /^Chat on /)
-  assert.match(conversationTitle(undefined, undefined), /^Conversation$/)
+test("conversationTopic never shows a session id", () => {
+  assert.equal(conversationTopic("Where is my order"), "Where is my order")
+  assert.equal(conversationTopic("Maya Tremblay · Charger warranty"), "Charger warranty")
+  assert.equal(conversationTopic("Session ab12cd34"), null)
+  assert.equal(conversationTopic(undefined), null)
 })

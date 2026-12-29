@@ -1,66 +1,76 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { apiClient } from "@/lib/api-client"
-import { DEMO_CUSTOMERS } from "@/lib/demo-customers"
-import { findOrderId, localMessage, ownOrder, toMessages, type ChatMessage, type CustomerOrder, type HistoryEntry } from "@/lib/chat"
-import { isRefusal, namesFromSessions, withStatuses, type InboxTicket } from "@/lib/inbox"
+import { findOrderId, ownOrder, toMessages, type ChatMessage, type CustomerOrder, type HistoryEntry } from "@/lib/chat"
+import type { InboxTicket } from "@/lib/inbox"
 
-const QUEUE_POLL_MS = 15_000
+const QUEUE_POLL_MS = 10_000
 const THREAD_POLL_MS = 3000
+const PARAM = "request"
 
 export function useInbox() {
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null)
-  const [names, setNames] = useState(DEMO_CUSTOMERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[] | null>(null)
   const [order, setOrder] = useState<CustomerOrder | null>(null)
   const [summary, setSummary] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [queueFailed, setQueueFailed] = useState(false)
+  const [threadFailed, setThreadFailed] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [demo, setDemo] = useState(false)
-  const [localStatuses, setLocalStatuses] = useState<Record<string, string>>({})
-  const [localReplies, setLocalReplies] = useState<Record<string, ChatMessage[]>>({})
   const activeId = useRef<string | null>(null)
 
   const loadQueue = useCallback(async () => {
     try {
-      const data = await apiClient.get<{ tickets: InboxTicket[] }>("/tickets", { retries: 0 })
+      const data = await apiClient.get<{ tickets: InboxTicket[] }>("/tickets")
       setTickets(data.tickets)
-      setLoadError(null)
+      setQueueFailed(false)
     } catch {
-      setLoadError("We couldn't load the requests. Retrying…")
+      setQueueFailed(true)
     }
-    apiClient.get<{ customer_id?: string; name?: string }[]>("/sessions/all/active", { retries: 0 })
-      .then((sessions) => setNames((known) => ({ ...known, ...namesFromSessions(sessions) })))
-      .catch(() => {})
   }, [])
 
   useEffect(() => {
     loadQueue()
-    const poll = setInterval(loadQueue, QUEUE_POLL_MS)
+    const poll = setInterval(() => { if (!document.hidden) loadQueue() }, QUEUE_POLL_MS)
     return () => clearInterval(poll)
   }, [loadQueue])
 
-  const shown = tickets && withStatuses(tickets, localStatuses)
-  const selected = shown?.find((ticket) => ticket.ticket_id === selectedId) ?? null
-  const userId = selected?.user_id
+  const show = (id: string | null) => {
+    activeId.current = id
+    setMessages(null)
+    setSaveFailed(false)
+    setThreadFailed(false)
+    setSelectedId(id)
+  }
+
+  // The open request is in the address, so a reload or a link from the dashboard lands on it
+  useEffect(() => { show(new URLSearchParams(window.location.search).get(PARAM)) }, [])
+
+  const select = (id: string | null) => {
+    if (id === selectedId) return
+    window.history.replaceState(null, "", id ? `?${PARAM}=${id}` : window.location.pathname)
+    show(id)
+  }
+
+  const selected = tickets?.find((ticket) => ticket.ticket_id === selectedId) ?? null
   const sessionId = selected?.session_id
 
   const loadThread = useCallback(async () => {
-    if (!userId || !sessionId) return
+    if (!sessionId) return
     const id = activeId.current
     try {
-      const entries = await apiClient.get<HistoryEntry[]>(
-        `/history/${encodeURIComponent(userId)}?session_id=${encodeURIComponent(sessionId)}`, { retries: 0 })
-      if (activeId.current === id) setMessages(toMessages(entries))
+      const entries = await apiClient.get<HistoryEntry[]>(`/history/staff?session_id=${encodeURIComponent(sessionId)}`)
+      if (activeId.current !== id) return
+      setMessages(toMessages(entries))
+      setThreadFailed(false)
     } catch {
-      if (activeId.current === id) setLoadError("We couldn't load this conversation. Retrying…")
+      if (activeId.current === id) setThreadFailed(true)
     }
-  }, [userId, sessionId])
+  }, [sessionId])
 
   useEffect(() => {
     loadThread()
-    const poll = setInterval(loadThread, THREAD_POLL_MS)
+    const poll = setInterval(() => { if (!document.hidden) loadThread() }, THREAD_POLL_MS)
     return () => clearInterval(poll)
   }, [loadThread])
 
@@ -73,68 +83,46 @@ export function useInbox() {
     setOrder(null)
     if (!orderId || !customerId) return
     let current = true
-    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`, { retries: 0 })
+    apiClient.get<{ order: CustomerOrder }>(`/orders/${orderId}`)
       .then((data) => { if (current) setOrder(ownOrder(data.order, customerId)) })
-      .catch(() => {})
+      .catch(() => {}) // the number was not an order
     return () => { current = false }
   }, [orderId, customerId])
 
+  // The summary is written by the AI a few seconds after the request opens
   useEffect(() => {
     setSummary(null)
     if (!selectedId) return
     let current = true
-    apiClient.get<{ summary: string | null }>(`/tickets/${selectedId}/summary`, { retries: 0 })
-      .then((data) => { if (current) setSummary(data.summary) })
-      .catch(() => {})
-    return () => { current = false }
+    const load = () => apiClient.get<{ summary: string | null }>(`/tickets/${selectedId}/summary`)
+      .then((data) => {
+        if (!current || !data.summary) return
+        setSummary(data.summary)
+        clearInterval(poll)
+      })
+      .catch(() => {}) // optional: the conversation itself is on screen
+    const poll = setInterval(load, QUEUE_POLL_MS)
+    load()
+    return () => { current = false; clearInterval(poll) }
   }, [selectedId])
 
-  const select = (id: string | null) => {
-    if (id === selectedId) return
-    activeId.current = id
-    setMessages(null)
-    setActionError(null)
-    setSelectedId(id)
-  }
-
-  // A public visitor's change is refused by the server, so it is kept on their screen only
-  const save = async (action: () => Promise<unknown>, keepLocally: () => void) => {
+  const save = async (action: () => Promise<unknown>) => {
     setSaving(true)
-    setActionError(null)
+    setSaveFailed(false)
     try {
       await action()
       await Promise.all([loadQueue(), loadThread()])
       return true
-    } catch (error: unknown) {
-      if (isRefusal(error)) {
-        keepLocally()
-        setDemo(true)
-        return true
-      }
-      setActionError("That didn't save. Try again.")
+    } catch {
+      setSaveFailed(true)
       return false
     } finally {
       setSaving(false)
     }
   }
 
-  const reply = async (text: string) => {
-    const id = selectedId
-    if (!id) return false
-    return save(
-      () => apiClient.post(`/tickets/${id}/message`, { message: text }),
-      () => setLocalReplies((all) => ({ ...all, [id]: [...(all[id] ?? []), { ...localMessage("assistant", text), human: true }] })))
-  }
+  const reply = (text: string) => save(() => apiClient.post(`/tickets/${selectedId}/message`, { message: text }))
+  const setStatus = (status: "resolved" | "open") => save(() => apiClient.put(`/tickets/${selectedId}/status`, { status }))
 
-  const setStatus = async (status: "resolved" | "open") => {
-    const id = selectedId
-    if (!id) return false
-    return save(
-      () => apiClient.put(`/tickets/${id}/status`, { status }),
-      () => setLocalStatuses((all) => ({ ...all, [id]: status })))
-  }
-
-  const thread = messages && [...messages, ...(localReplies[selectedId ?? ""] ?? [])]
-
-  return { tickets: shown, names, selected, messages: thread, order, summary, loadError, actionError, demo, saving, select, reply, setStatus }
+  return { tickets, selected, messages, order, summary, queueFailed, threadFailed, saveFailed, saving, select, reply, setStatus }
 }

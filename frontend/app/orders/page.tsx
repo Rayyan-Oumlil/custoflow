@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useLanguage } from "@/components/language"
 import { StaffHeader } from "@/components/staff-header"
 import styles from "@/components/staff.module.css"
 import { apiClient } from "@/lib/api-client"
-import { DEMO_CUSTOMERS } from "@/lib/demo-customers"
-import { namesFromSessions } from "@/lib/inbox"
+import { customerName } from "@/lib/demo-customers"
+import { money } from "@/lib/i18n"
 
 interface Order {
   order_id: string
@@ -15,11 +16,9 @@ interface Order {
   items: { name: string; quantity: number }[]
 }
 
-const label = (status: string) => status.replace(/_/g, " ")
-
 export default function OrdersPage() {
+  const { lang, t } = useLanguage()
   const [orders, setOrders] = useState<Order[] | null>(null)
-  const [names, setNames] = useState(DEMO_CUSTOMERS)
   const [filter, setFilter] = useState("all")
   const [failed, setFailed] = useState(false)
 
@@ -27,9 +26,6 @@ export default function OrdersPage() {
     apiClient.get<{ orders: Order[] }>("/orders")
       .then((data) => setOrders(data.orders))
       .catch(() => setFailed(true))
-    apiClient.get<{ customer_id?: string; name?: string }[]>("/sessions/all/active")
-      .then((sessions) => setNames({ ...DEMO_CUSTOMERS, ...namesFromSessions(sessions) }))
-      .catch(() => {})
   }, [])
 
   const statuses = ["all", ...new Set(orders?.map((order) => order.status))]
@@ -40,17 +36,17 @@ export default function OrdersPage() {
       <StaffHeader />
       <main className={styles.main}>
         <div>
-          <h1>Orders</h1>
-          <p className={styles.muted}>The orders the assistant can look up in the chat.</p>
+          <h1>{t.orders.title}</h1>
+          <p className={styles.muted}>{t.orders.intro}</p>
         </div>
-        {failed && <div className={styles.banner} role="alert">We couldn&apos;t load the orders. Refresh to try again.</div>}
-        {!failed && !orders && <p className={styles.muted} role="status">Loading…</p>}
+        {failed && <div className={styles.banner} role="alert">{t.orders.error}</div>}
+        {!failed && !orders && <p className={styles.muted} role="status">{t.orders.loading}</p>}
         {orders && (
           <>
             <div className={styles.filters}>
               {statuses.map((status) => (
                 <button type="button" key={status} aria-pressed={filter === status} onClick={() => setFilter(status)}>
-                  {label(status)}
+                  {status === "all" ? t.orders.all : t.status[status] ?? status}
                 </button>
               ))}
             </div>
@@ -59,12 +55,12 @@ export default function OrdersPage() {
                 {shown.map((order) => (
                   <li key={order.order_id}>
                     <strong>#{order.order_id}</strong>
-                    <span>{names[order.customer_id] ?? "Guest"}</span>
+                    <span>{customerName(order.customer_id, t.inbox.guest)}</span>
                     <span className={styles.muted}>
                       {order.items.map((item) => (item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name)).join(", ")}
                     </span>
-                    <span>${order.total.toFixed(2)}</span>
-                    <span className={styles.badge} data-tone={order.status}>{label(order.status)}</span>
+                    <span>{money(lang, order.total)}</span>
+                    <span className={styles.badge} data-tone={order.status}>{t.status[order.status] ?? order.status}</span>
                   </li>
                 ))}
               </ul>

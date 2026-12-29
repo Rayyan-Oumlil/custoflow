@@ -21,11 +21,12 @@
 .brand small::before { content: ""; width: 7px; height: 7px; border-radius: 99px; background: var(--lime); }
 .brand small[data-online="false"]::before { background: #ffb020; }
 .header .ghost { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 99px; border: 1px solid #3a3d4a; background: transparent; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.header .historyToggle, .drawerSignOut { display: none; }
+.header .historyToggle, .page .drawerOnly { display: none; }
 
 .body { flex: 1; min-height: 0; display: flex; position: relative; }
 .history { width: 272px; flex: none; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 16px; background: #fff; border-right: 1px solid var(--line); }
 .history > .secondary { margin-bottom: 8px; flex: none; }
+.conversation { flex: none; }
 .conversation { display: flex; flex-direction: column; text-align: left; padding: 12px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); }
 .conversation:hover { background: var(--canvas); }
 .conversation[aria-current] { background: #e3f3ea; }
@@ -45,17 +46,19 @@
 .working { align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 99px; background: #e3f3ea; font-weight: 600; }
 .working::before { content: ""; width: 8px; height: 8px; border-radius: 99px; background: var(--brand); animation: pulse 1s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: .3; } }
+.hint { align-self: center; max-width: 86%; padding: 10px 16px; border-radius: 16px; background: #e3f3ea; text-align: center; }
+.hint a { font-weight: 700; text-decoration: underline; white-space: nowrap; }
 .failed { align-self: flex-end; display: flex; align-items: center; gap: 8px; color: var(--danger); font-weight: 600; }
 
-.order { align-self: stretch; max-width: 480px; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 24px; background: var(--deep); color: #fff; box-shadow: 0 16px 32px rgba(59, 40, 217, .28); }
+.order { align-self: stretch; max-width: 480px; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 24px; background: var(--deep); color: #fff; box-shadow: 0 16px 32px rgba(10, 79, 58, .28); }
 .orderTop { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #d6d2ff; }
+.eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #b9dccd; }
 .chip { padding: 4px 12px; border-radius: 99px; background: var(--lime); color: var(--ink); font-size: 12px; font-weight: 700; }
 .headline { font-weight: 700; font-size: 36px; line-height: 1.05; }
 .headline span { color: var(--lime); }
-.orderMeta { color: #d6d2ff; font-size: 12px; }
+.orderMeta { color: #b9dccd; font-size: 12px; }
 .timeline { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.timeline li { flex: 1; font-size: 12px; color: #d6d2ff; }
+.timeline li { flex: 1; font-size: 12px; color: #b9dccd; }
 .timeline li::before { content: ""; display: block; height: 8px; margin-bottom: 8px; border-radius: 99px; background: rgba(255, 255, 255, .22); }
 .timeline li[data-done="true"] { color: #fff; }
 .timeline li[data-done="true"]::before { background: var(--lime); }
@@ -83,15 +86,15 @@
 .gate { width: 100%; max-width: 400px; margin: auto; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
 .gate .input { flex: none; }
 .gate p { margin: 0; }
+.gate .demoNote { color: var(--dim); font-size: 13px; }
 .people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .people button { width: 100%; min-height: 48px; }
-.error { margin: 0; color: var(--danger); font-weight: 600; }
 
 @media (max-width: 760px) {
   .header .historyToggle { display: inline-flex; }
   .header .ghost { padding: 0 12px; }
-  .header .signOut { display: none; }
-  .history .drawerSignOut { display: block; margin-top: auto; flex: none; }
+  .header .signOut, .header .historyToggle ~ .staffLink { display: none; }
+  .page .drawerOnly { display: grid; place-items: center; flex: none; }
   .history { display: none; position: absolute; inset: 0; width: auto; z-index: 2; }
   .history[data-open="true"] { display: flex; }
 }

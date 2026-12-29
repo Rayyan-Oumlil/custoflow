@@ -23,7 +23,7 @@
 .itemTop { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
 .itemTop small, .who small { color: var(--dim); font-size: 12px; }
 .issue { color: var(--dim); }
-.badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; text-transform: capitalize; background: #dcefe4; color: #0b4a36; }
+.badge { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: #dcefe4; color: #0b4a36; }
 .badge[data-priority="urgent"] { background: #ffe1e7; color: #a80f36; }
 .badge[data-priority="high"] { background: #ffeccc; color: #7a4a00; }
 .skeleton { height: 76px; margin-bottom: 8px; border-radius: 20px; background: var(--line); }
@@ -32,7 +32,7 @@
 .empty { margin: auto; padding: 24px; max-width: 360px; text-align: center; }
 .empty h2 { margin: 0; font-size: 28px; }
 .banner { padding: 10px 20px; background: #ffeccc; color: #7a4a00; font-weight: 600; }
-.note { padding: 10px 20px; background: var(--lime); color: #0e0f14; font-weight: 600; }
+.demoNote { margin-top: auto; padding-top: 12px; color: var(--dim); font-size: 12px; }
 .threadHead { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .who strong { font-size: 16px; }
@@ -58,11 +58,12 @@
 .fact span { color: var(--dim); }
 .fact strong { text-align: right; overflow-wrap: anywhere; }
 
-.page .detailsToggle, .page .back { display: none; }
+.page .detailsToggle, .page .detailsClose, .page .back { display: none; }
 @media (max-width: 1150px) {
-  .page .detailsToggle { display: inline-block; }
+  .page .detailsToggle, .page .detailsClose { display: inline-block; }
+  .page .detailsClose { flex: none; align-self: flex-end; }
   .details { display: none; position: absolute; top: 0; bottom: 0; right: 0; z-index: 2; max-width: 100%; box-sizing: border-box; }
-  .details[data-open="true"] { display: flex; top: 70px; }
+  .details[data-open="true"] { display: flex; }
 }
 @media (max-width: 760px) {
   .page .back { display: inline-block; }
@@ -70,4 +71,5 @@
   .body[data-selected="true"] .queue, .body[data-selected="false"] .thread { display: none; }
   .threadHead { flex-wrap: wrap; gap: 8px; padding: 12px; }
   .who { flex-basis: 50%; }
+  .details { width: 100%; }
 }

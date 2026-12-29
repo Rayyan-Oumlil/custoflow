@@ -24,27 +24,14 @@ export function queueFor(tickets: InboxTicket[], tab: QueueTab): InboxTicket[] {
     .sort((a, b) => (RANK[b.priority] ?? 0) - (RANK[a.priority] ?? 0) || b.created_at.localeCompare(a.created_at))
 }
 
-export function age(createdAt: string, now: number): string {
+export interface AgeUnits { now: string; minutes: string; hours: string; days: string }
+
+export function age(createdAt: string, now: number, units: AgeUnits): string {
   const minutes = Math.floor((now - Date.parse(asUtc(createdAt))) / 60_000)
-  if (!(minutes >= 1)) return "now"
-  if (minutes < 60) return `${minutes} min`
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} h`
-  return `${Math.floor(minutes / 1440)} d`
-}
-
-export function isRefusal(error: unknown): boolean {
-  return error instanceof Error && /API error \((401|403)\)/.test(error.message)
-}
-
-export function withStatuses(tickets: InboxTicket[], statuses: Record<string, string>): InboxTicket[] {
-  return tickets.map((ticket) => (statuses[ticket.ticket_id] ? { ...ticket, status: statuses[ticket.ticket_id] } : ticket))
-}
-
-// Customer names only exist in session titles ("Liam Gagnon · …")
-export function namesFromSessions(sessions: { customer_id?: string; name?: string }[]): Record<string, string> {
-  return Object.fromEntries(sessions
-    .filter((session) => session.customer_id && session.name?.includes(" · "))
-    .map((session) => [session.customer_id as string, (session.name as string).split(" · ")[0]]))
+  if (!(minutes >= 1)) return units.now
+  if (minutes < 60) return `${minutes} ${units.minutes}`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} ${units.hours}`
+  return `${Math.floor(minutes / 1440)} ${units.days}`
 }
 
 export function countBy(values: string[]): [string, number][] {

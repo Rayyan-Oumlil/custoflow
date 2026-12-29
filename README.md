@@ -1,6 +1,6 @@
 # CustoFlow - Multi-Agent Customer Support System
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Kaggle Capstone](https://img.shields.io/badge/Kaggle-Capstone-orange.svg)](https://www.kaggle.com/competitions/agents-intensive-capstone-project)
 [![Status](https://img.shields.io/badge/Status-Production%20Ready-success.svg)]()
@@ -96,7 +96,7 @@ flowchart TD
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12+
 - Google AI Studio API key ([Get one here](https://aistudio.google.com/app/apikey))
 
 ### Installation
@@ -149,7 +149,23 @@ React Frontend (Recommended):
 
 ```bash
 python -m api.server  # Backend
-cd frontend && npm install --legacy-peer-deps && npm run dev  # Frontend
+cd frontend && npm install && npm run dev  # Frontend
+```
+
+The site reaches the API through its own `/backend` proxy. Put these in `frontend/.env.local`:
+
+```bash
+PUBLIC_API_PROXY=true
+API_ORIGIN=http://localhost:8000
+API_ACCESS_KEY=same_value_as_ACCESS_KEY_on_the_api
+API_ADMIN_KEY=same_value_as_ADMIN_API_KEY_on_the_api
+```
+
+Every browser gets a private copy of the demo data (`db/workspaces.sql`). Set up the database with:
+
+```bash
+psql "$DATABASE_URL" -f db/schema.sql -f db/workspaces.sql
+python scripts/seed_demo_data.py | psql "$DATABASE_URL"
 ```
 
 Access at `http://localhost:3000` - Chat, Analytics, Orders & Tickets dashboards.
@@ -175,9 +191,10 @@ API docs at `http://localhost:8000/docs`
 | `SESSION_DB_URL` | local SQLite file `data/adk_sessions.db` | Where conversation sessions are stored. `memory` = in-memory only. |
 | `ADMIN_API_KEY` | unset (open) | When set, operator endpoints require an `X-Admin-Key` header. |
 | `CORS_ORIGINS` | `*` | Comma-separated list of allowed frontend origins. |
-| `NEXT_PUBLIC_ADMIN_KEY` | unset | Frontend operator builds only; never set on a public deploy. |
+| `CHAT_DAILY_LIMIT` | `500` | AI answers per day, all visitors together. |
+| `SITE_PASSWORD` | unset | Frontend only: locks the whole site behind a password. |
 
-Vercel production deploys from `main` are turned off in `frontend/vercel.json`.
+Pushing to `main` deploys the frontend on Vercel. The API is deployed by hand.
 
 ## Project Structure
 
