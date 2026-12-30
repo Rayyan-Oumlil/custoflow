@@ -1,262 +1,139 @@
-# CustoFlow - Multi-Agent Customer Support System
+# CustoFlow
 
+[![Live demo](https://img.shields.io/badge/live%20demo-custoflow.rayyanoumlil.com-2ea44f)](https://custoflow.rayyanoumlil.com)
 [![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Kaggle Capstone](https://img.shields.io/badge/Kaggle-Capstone-orange.svg)](https://www.kaggle.com/competitions/agents-intensive-capstone-project)
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success.svg)]()
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-blue)](https://custoflow.vercel.app)
+[![Next.js](https://img.shields.io/badge/web-Next.js-black)](frontend/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Kaggle capstone](https://img.shields.io/badge/started%20as-Kaggle%20capstone-orange.svg)](#history)
 
-**Capstone Project for Kaggle 5-Day AI Agents Intensive Course**
+A customer support desk for an online store: an AI assistant answers customers and looks up their orders, and hands over to the support team when a person is needed. It runs in English and French.
 
-Intelligent multi-agent customer support system that automates first-line support with smart routing, sentiment analysis, and intelligent escalation.
+**[Try it](https://custoflow.rayyanoumlil.com)**: pick one of the made-up customers, no sign-up. You get your own copy of the data, so you can also play the support team.
 
-<div align="center">
-  <img src="assets/custoflow-logo.png" alt="CustoFlow" width="240">
-</div>
+![The customer chat: the order card with its return tracker, under the assistant's answer](assets/app-chat.webp)
 
-## Problem Statement
+## What it does
 
-Companies receive thousands of repetitive customer support queries daily (order status, refunds, shipping, FAQs). Human agents get overloaded, response times slow to 2-4 hours, and conversations lack continuity.
+**For the customer**
 
-### The Challenge
+- Asks in plain language: where is my order, I want a return, change my address, talk to a person.
+- Sees an order card with shipping steps and, after a refund request, a return tracker.
+- Attaches a photo of a damaged item. It is described once and the assistant works from that description.
+- Rates the answer, and can ask for a person if it did not help.
 
-- High operational costs: $15-25 per ticket for human agents
-- Slow response times: 2-4 hours average, up to 24 hours during peak
-- Inconsistent service quality varies by agent experience
-- Customer frustration: 40% abandon after 1 hour wait
-- Scalability issues: Cannot handle traffic spikes without hiring
+**For the support team**
 
-### The Solution
+- An inbox of requests with priority, order, return and customer details.
+- "Suggest a reply" drafts an answer from the order and the store policies. The employee edits and sends it: nothing goes out on its own.
+- Approve or decline returns and mark them refunded; the customer sees the new state.
+- A dashboard: questions per day, what customers ask about, how many chats were passed to a person, and how many were rated helpful.
 
-CustoFlow automates 80%+ of common queries with intelligent routing, freeing human agents for complex issues while maintaining high-quality, context-aware responses.
+![The staff inbox](assets/app-inbox.webp)
 
-### Impact & Value
+![The dashboard](assets/app-dashboard.webp)
 
-- Response time: 2-4 hours → <10 seconds (99% reduction)
-- Cost reduction: 60% lower operational costs
-- Scalability: Handle 1000+ concurrent users vs 50-100 with humans
-- Satisfaction: 40% improvement in customer satisfaction scores
-- Accuracy: 95%+ routing accuracy to correct specialist
-
-## Architecture
-
-![CustoFlow System Overview](assets/system-overview-diagram.png)
-
-### Data Flow
+## How it works
 
 ```mermaid
-flowchart TD
-    Start[Customer Query] --> Validate[Input Validation]
-    Validate --> RateLimit[Rate Limiting]
-    RateLimit --> Cache{Cache Check}
-    Cache -->|Hit| CacheResponse[Return Cached Response]
-    Cache -->|Miss| Orchestrator[Orchestrator Analysis]
-    Orchestrator --> Route{Route Decision}
-    Route -->|FAQ| FAQAgent[FAQ Agent]
-    Route -->|Order| OrderAgent[Order Agent]
-    Route -->|Sentiment| SentimentAgent[Sentiment Agent]
-    Route -->|Escalation| EscalationAgent[Escalation Agent]
-  
-    FAQAgent --> FAQTool[FAQ Tool - 50+ articles]
-    OrderAgent --> OrderTools[Order Tools - Lookup, Modify, Track]
-    SentimentAgent --> EscalationAgent
-    EscalationAgent --> TicketTool[Ticket Tool - Create & Summarize]
-  
-    FAQTool --> Database[(Supabase Database)]
-    OrderTools --> Database
-    TicketTool --> Database
-  
-    Database --> Response[Generate Response]
-    CacheResponse --> User[Customer Response]
-    Response --> Store[Store in Cache]
-    Store --> Analytics[Update Analytics]
-    Analytics --> User
-  
-    style Start fill:#E3F2FD
-    style CacheResponse fill:#81C784
-    style User fill:#4CAF50
-    style Orchestrator fill:#4CAF50,stroke:#2E7D32,color:#fff
-    style Database fill:#A5D6A7
+flowchart LR
+    B([Browser]) --> W[Next.js on Vercel<br/>server-side proxy]
+    W -->|access key| A[FastAPI]
+    A --> O[Orchestrator]
+    O --> F[FAQ agent]
+    O --> R[Order agent]
+    O --> S[Sentiment agent]
+    O --> E[Escalation agent]
+    F & R & S & E --> T[Python tools]
+    T --> DB[(Postgres + PostgREST<br/>one private copy per visitor)]
+    A --> C[Claude: photo description<br/>and reply drafts]
 ```
 
-## Key Features
+- **Model:** the live demo runs Claude (Haiku 5.5) through the Claude Agent SDK: [agents/claude_agent.py](agents/claude_agent.py).
+- **Gemini option:** the agents' instructions and tools are Google ADK definitions, shared by both providers. With `LLM_PROVIDER` unset the chat runs on Gemini through ADK, as in the first version. Photos and reply drafts always use Claude.
+- **The model cannot pick the customer:** tools read the signed-in customer from the request, never from the model's arguments, and get no shell, file or web access.
+- **Support articles:** the FAQ agent reads all of them ([knowledge/faq.json](knowledge/faq.json)) and answers in the customer's language.
+- **Isolation:** each visitor's rows are separated in the database with row-level security ([db/workspaces.sql](db/workspaces.sql)).
+- **Limits:** a daily cap on AI answers for all visitors together, and the model is not called once a person has taken over a chat.
 
-- **Multi-Agent System**: 5 specialized agents with intelligent routing and A2A communication
-- **Intelligent Routing**: Automatic query classification with sentiment-first analysis
-- **Context & Memory**: Full conversation history and long-term memory for personalization
-- **Smart Escalation**: Automatic ticket creation with summarization and LRO pattern
-- **Support articles**: the FAQ agent reads all 50+ articles and answers in the customer's language
-- **Audio Support**: Google Cloud Speech-to-Text and Text-to-Speech
-- **Analytics & Observability**: Real-time metrics dashboard and comprehensive logging
-- **Self-Improving System**: Automatic agent refinement from feedback and A/B testing
-- **Modern Web Dashboard**: React/Next.js with real-time updates and CRUD operations
-- **Security & Performance**: Input validation, rate limiting, caching, per-request isolation, optional admin key (`ADMIN_API_KEY`)
+## Run it locally
 
-## Quick Start
-
-### Prerequisites
-
-- Python 3.12+
-- Google AI Studio API key ([Get one here](https://aistudio.google.com/app/apikey))
-
-### Installation
-
-1. Clone the repository:
+You need Python 3.12+, Node.js, a Postgres database behind PostgREST (a [Supabase](https://supabase.com) project works), and Claude access (`claude setup-token` or an API key) or a Google AI Studio key.
 
 ```bash
-git clone https://github.com/Rayyan-Oumlil/CustoFlow.git
-cd CustoFlow
-```
-
-2. Install dependencies:
-
-```bash
+git clone https://github.com/Rayyan-Oumlil/custoflow.git
+cd custoflow
 pip install -r requirements.txt
-```
-
-3. Create `.env` file:
-
-```bash
-GOOGLE_API_KEY=your_api_key_here
-SUPABASE_URL=your_supabase_url
-SUPABASE_KEY=your_supabase_key
-```
-
-4. Set up Google Cloud credentials (for Speech API & Vision API):
-
-For local development, download your service account credentials from Google Cloud Console and place them in the project root as `credentials.json`.
-
-For Google Cloud Run deployment, use `GOOGLE_APPLICATION_CREDENTIALS_JSON` environment variable or Application Default Credentials (ADC).
-
-Note: `credentials.json` is already in `.gitignore` - never commit it!
-
-5. Run tests to verify setup:
-
-```bash
-python -m pytest tests/
-```
-
-## Usage
-
-React Frontend (Recommended):
-
-```bash
-python -m api.server  # Backend
-cd frontend && npm install && npm run dev  # Frontend
-```
-
-The site reaches the API through its own `/backend` proxy. Put these in `frontend/.env.local`:
-
-```bash
-PUBLIC_API_PROXY=true
-API_ORIGIN=http://localhost:8000
-API_ACCESS_KEY=same_value_as_ACCESS_KEY_on_the_api
-API_ADMIN_KEY=same_value_as_ADMIN_API_KEY_on_the_api
-```
-
-Every browser gets a private copy of the demo data (`db/workspaces.sql`). Set up the database with:
-
-```bash
 psql "$DATABASE_URL" -f db/schema.sql -f db/workspaces.sql
 python scripts/seed_demo_data.py | psql "$DATABASE_URL"
 ```
 
-Access at `http://localhost:3000` - Chat, Analytics, Orders & Tickets dashboards.
-
-Interactive CLI:
+`.env` for the API:
 
 ```bash
-python main.py
+LLM_PROVIDER=claude
+CLAUDE_CODE_OAUTH_TOKEN=...      # or ANTHROPIC_API_KEY
+ACCESS_KEY=a_long_random_string  # required with claude: only your frontend can call the API
+ADMIN_API_KEY=another_one
+SUPABASE_URL=...
+SUPABASE_KEY=...
+# GOOGLE_API_KEY=...             # only for the Gemini provider
 ```
 
-API Server:
+`frontend/.env.local`:
 
 ```bash
-python -m api.server
+PUBLIC_API_PROXY=true
+API_ORIGIN=http://localhost:8000
+API_ACCESS_KEY=same_value_as_ACCESS_KEY
+API_ADMIN_KEY=same_value_as_ADMIN_API_KEY
 ```
 
-API docs at `http://localhost:8000/docs`
+Then, in two terminals:
 
-### Environment options
+```bash
+python -m api.server                               # API on :8000, docs at /docs
+cd frontend && npm install && npm run dev          # site on :3000
+```
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `SESSION_DB_URL` | local SQLite file `data/adk_sessions.db` | Where conversation sessions are stored. `memory` = in-memory only. |
-| `ADMIN_API_KEY` | unset (open) | When set, operator endpoints require an `X-Admin-Key` header. |
-| `CORS_ORIGINS` | `*` | Comma-separated list of allowed frontend origins. |
-| `CHAT_DAILY_LIMIT` | `500` | AI answers per day, all visitors together. |
-| `SITE_PASSWORD` | unset | Frontend only: locks the whole site behind a password. |
+| `CLAUDE_MODEL` | `claude-haiku-5-5` | Model used when `LLM_PROVIDER=claude` |
+| `CHAT_DAILY_LIMIT` | `500` | AI answers per day, all visitors together |
+| `SESSION_DB_URL` | local SQLite file | Where ADK sessions are stored (Gemini); `memory` for none |
+| `CORS_ORIGINS` | `*` | Allowed frontend origins |
+| `SITE_PASSWORD` | unset | Frontend only: puts the whole site behind a password |
 
 Pushing to `main` deploys the frontend on Vercel. The API is deployed by hand.
 
-## Project Structure
-
-```
-CustoFlow/
-├── agents/                    # Agent Definitions (5 agents)
-├── tools/                     # Custom Tools (8 tools)
-├── memory/                    # Session & Memory
-├── observability/             # Logging, Metrics, Tracing
-├── api/                       # FastAPI Server
-├── frontend/                  # React/Next.js Frontend
-├── tests/                     # Test Suite (30+ test files)
-├── notebooks/                 # Evaluation
-├── utils/                     # Utilities
-├── data/                      # Knowledge Base
-├── config/                    # Configuration
-├── main.py                    # CLI Entry Point
-└── requirements.txt           # Dependencies
-```
-
-## Testing
-
-The system includes 140+ comprehensive test cases across 30+ test files covering unit tests, integration tests, security tests, and load tests.
+## Tests
 
 ```bash
-# Run all tests
-python -m pytest tests/
-
-# Run specific test category
-pytest tests/test_security.py
-pytest tests/test_integration.py
+python -m pytest tests/                              # some integration tests need internet and a Google key
+docker compose -f tests/stack.yml run --rm tests     # per-visitor isolation on a throwaway database
+cd frontend && npm test
 ```
 
-## Configuration
+For the second command, create `data/seed.sql` first (`python scripts/seed_demo_data.py > data/seed.sql`); [tests/stack.yml](tests/stack.yml) explains the image it uses.
 
-Configuration is managed via environment variables in `.env`:
+## Also in the code, not in the live site
 
-```env
-GOOGLE_API_KEY=your_api_key
-MODEL_NAME=gemini-2.5-flash-lite
-APP_NAME=CustoFlow
-DEBUG=false
-API_HOST=0.0.0.0
-API_PORT=8000
-```
+Speech-to-text and text-to-speech (Google Cloud) and document analysis (Gemini) exist as API endpoints. The current interface does not use them.
 
-## Powered by Google Technologies
+## Project layout
 
-<div align="center">
-  <img src="assets/google-technologies-diagram.png" alt="Google Technologies" width="500">
-</div>
+| Folder | Contents |
+| --- | --- |
+| [agents/](agents/) | Orchestrator and specialist agents |
+| [tools/](tools/) | What the agents can do: orders, refunds, tickets, articles |
+| [api/](api/) | FastAPI server |
+| [frontend/](frontend/) | Next.js site: chat, inbox, orders, dashboard |
+| [db/](db/) | Schema and per-visitor isolation |
+| [tests/](tests/) | Python tests |
 
-This project demonstrates 11 key concepts from the Kaggle 5-Day AI Agents Intensive Course (organized by Kaggle and Google), built entirely with Google's Agent Development Kit (ADK) and Google Gemini 2.5 Flash Lite.
+## History
 
-![Course Concepts Implementation Status](assets/course-concepts-status.png)
-
-## Live Demo & Links
-
-- YouTube Video: [Watch the Capstone Project Demo](https://www.youtube.com/watch?v=7a5Hf1wC0zk)
-- Live Website: [https://custoflow.vercel.app](https://custoflow.vercel.app)
-- API Backend (Cloud Run): [https://custoflow-api-171629812602.us-central1.run.app](https://custoflow-api-171629812602.us-central1.run.app)
-- GitHub Repository: [https://github.com/Rayyan-Oumlil/CustoFlow](https://github.com/Rayyan-Oumlil/CustoFlow)
-
-To try the live website, simply enter one of the available customer usernames when prompted (e.g., `cust_004`). No password required!
+CustoFlow started in November 2025 as a capstone project for the [Kaggle 5-Day AI Agents Intensive](https://www.kaggle.com/competitions/agents-intensive-capstone-project) course (Kaggle and Google), built with Google's Agent Development Kit and Gemini 2.5 Flash Lite. The [demo video](https://www.youtube.com/watch?v=7a5Hf1wC0zk) shows that first version. The live app has since moved to Claude and a new interface.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-Built for the Kaggle 5-Day AI Agents Intensive Course (Kaggle + Google).
+MIT, see [LICENSE](LICENSE).
