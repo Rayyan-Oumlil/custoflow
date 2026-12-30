@@ -6,7 +6,13 @@ visitors who already have a copy keep it:
     python scripts/seed_demo_data.py | psql -v ON_ERROR_STOP=1 -U postgres -d custoflow
 """
 import json
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script, from anywhere
+
+from utils.demo_customers import NAMES
 
 # Dates are relative to the day of seeding, so the demo never looks stale
 NOW = datetime.now(timezone.utc).replace(tzinfo=None).replace(second=0, microsecond=0) - timedelta(minutes=20)
@@ -32,13 +38,6 @@ ORDERS = [
     ("48330", "cust_011", "processing", [("Standing desk frame", 1, 329.00), ("Bamboo desktop", 1, 149.00)], 2, 8, None),
     ("47599", "cust_012", "delivered", [("Garmin Forerunner 265", 1, 599.99)], 19, -14, "1Z84F2A85218"),
 ]
-
-NAMES = {
-    "cust_001": "Maya Tremblay", "cust_002": "Daniel Okafor", "cust_003": "Sofia Marchetti",
-    "cust_004": "Liam Gagnon", "cust_005": "Priya Raman", "cust_006": "Thomas Bergeron",
-    "cust_007": "Amira Haddad", "cust_008": "Noah Fischer", "cust_009": "Chloé Lavoie",
-    "cust_010": "Marcus Bell", "cust_011": "Yuki Tanaka", "cust_012": "Isabelle Roy",
-}
 
 # slug, customer_id, topic, days ago, closed, rating, [(role, agent, text)]
 CHATS = [

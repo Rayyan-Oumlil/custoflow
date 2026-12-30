@@ -41,6 +41,17 @@ def test_prompts_state_the_signed_in_customer():
     assert all("signed in as cust_001" in prompt for prompt in prompts)
 
 
+def test_prompts_name_the_signed_in_customer():
+    """A parcel label or a message carrying the customer's own name must not read as someone else's."""
+    set_request_context("s1", "u1", "cust_001")
+    try:
+        options = claude_agent._options()
+    finally:
+        clear_request_context()
+    prompts = [options.system_prompt, *(agent.prompt for agent in options.agents.values())]
+    assert all("Maya Tremblay" in prompt for prompt in prompts)
+
+
 def test_customers_are_only_asked_for_what_the_chat_takes():
     options = claude_agent._options()
     prompts = [options.system_prompt, *(agent.prompt for agent in options.agents.values())]
