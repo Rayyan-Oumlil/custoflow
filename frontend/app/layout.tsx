@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Inter, Space_Grotesk } from "next/font/google"
 import { LanguageProvider } from "@/components/language"
+import { SiteAnalytics } from "@/components/site-analytics"
 import { MESSAGES } from "@/lib/i18n"
 import { serverLang } from "@/lib/server-lang"
 import "./globals.css"
@@ -17,7 +18,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const lang = await serverLang()
   return (
     <html lang={lang} className={`${body.variable} ${display.variable}`}>
-      <body><LanguageProvider lang={lang}>{children}</LanguageProvider></body>
+      <body>
+        <LanguageProvider lang={lang}>{children}</LanguageProvider>
+        {process.env.VERCEL && <SiteAnalytics />}
+      </body>
     </html>
   )
 }
